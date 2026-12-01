@@ -210,6 +210,31 @@ func TestColorsAndCursor(t *testing.T) {
 	}
 }
 
+func TestDim(t *testing.T) {
+	s := New(1, 1)
+	apply(t, s,
+		ev("default_colors_set", []any{int64(0xd0d0d0), int64(0x101010), int64(-1), int64(0), int64(0)}),
+		ev("hl_attr_define",
+			[]any{int64(1), map[string]any{"dim": true}, map[string]any{}, []any{}},
+			[]any{int64(2), map[string]any{"dim": true, "foreground": int64(0xff8000), "background": int64(0x0000ff)}, map[string]any{}, []any{}},
+			[]any{int64(3), map[string]any{"dim": true, "reverse": true}, map[string]any{}, []any{}}),
+	)
+	if !s.Attr(1).Dim || s.Attr(0).Dim {
+		t.Errorf("dim flag %+v %+v", s.Attr(1), s.Attr(0))
+	}
+	// The foreground goes halfway to the background; the background stays.
+	if fg, bg, _ := s.Colors(1); fg != 0x707070 || bg != 0x101010 {
+		t.Errorf("dim default %x %x", fg, bg)
+	}
+	if fg, bg, _ := s.Colors(2); fg != 0x7f407f || bg != 0x0000ff {
+		t.Errorf("dim rgb %x %x", fg, bg)
+	}
+	// With reverse, the foreground that is drawn (the old background) dims.
+	if fg, bg, _ := s.Colors(3); fg != 0x707070 || bg != 0xd0d0d0 {
+		t.Errorf("dim reverse %x %x", fg, bg)
+	}
+}
+
 func TestOptions(t *testing.T) {
 	s := New(1, 1)
 	apply(t, s, ev("option_set",

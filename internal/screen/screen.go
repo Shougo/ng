@@ -36,6 +36,7 @@ func (c Color) RGB() (r, g, b uint8) {
 type Attr struct {
 	FG, BG, SP    Color
 	Reverse       bool
+	Dim           bool
 	Bold, Italic  bool
 	Strikethrough bool
 	Underline     bool
@@ -172,7 +173,8 @@ func (s *Screen) Attr(id int) Attr {
 }
 
 // Colors resolves the foreground, background and special colors of a
-// highlight, applying defaults and reverse.
+// highlight, applying defaults and reverse. A dim (half-bright) highlight
+// gets a foreground halfway to its background.
 func (s *Screen) Colors(id int) (fg, bg, sp Color) {
 	a := s.Attr(id)
 	fg, bg, sp = a.FG, a.BG, a.SP
@@ -188,7 +190,18 @@ func (s *Screen) Colors(id int) (fg, bg, sp Color) {
 	if a.Reverse {
 		fg, bg = bg, fg
 	}
+	if a.Dim {
+		fg = mix(fg, bg)
+	}
 	return fg, bg, sp
+}
+
+// mix returns the color halfway between a and b.
+func mix(a, b Color) Color {
+	ar, ag, ab := a.RGB()
+	br, bg, bb := b.RGB()
+	half := func(x, y uint8) Color { return Color((int(x) + int(y)) / 2) }
+	return half(ar, br)<<16 | half(ag, bg)<<8 | half(ab, bb)
 }
 
 // CursorColors returns the colors for drawing the cursor over a cell with
@@ -463,7 +476,7 @@ func parseAttr(m map[string]any) Attr {
 	}
 	flag := func(k string) bool { b, _ := m[k].(bool); return b }
 	a.FG, a.BG, a.SP = color("foreground"), color("background"), color("special")
-	a.Reverse = flag("reverse")
+	a.Reverse, a.Dim = flag("reverse"), flag("dim")
 	a.Bold, a.Italic = flag("bold"), flag("italic")
 	a.Strikethrough = flag("strikethrough")
 	a.Underline, a.Undercurl = flag("underline"), flag("undercurl")
