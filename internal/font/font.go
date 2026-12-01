@@ -561,8 +561,6 @@ func (s *Set) measure(f *face, linespace int) error {
 	return nil
 }
 
-func hasChar(f *face, r rune) bool { return C.FT_Get_Char_Index(f.ft, C.FT_ULong(r)) != 0 }
-
 // drawable reports whether f has r and can draw it. A color font may map
 // r to a glyph that FreeType renders as nothing: a COLRv1 glyph (which
 // FreeType cannot paint) over an empty outline. Such a font is passed
@@ -595,35 +593,36 @@ func (s *Set) drawable(f *face, r rune) bool {
 // 'guifont' in order, then a fontconfig fallback.
 func (s *Set) faceFor(r rune, style Style, cells int) (f *face, primary bool) {
 	if cells == 2 {
-		for _, f := range s.wides(style) {
-			if s.drawable(f, r) {
-				return f, false
+		for _, w := range s.wides(style) {
+			if s.drawable(w, r) {
+				return w, false
 			}
 		}
 	}
-	for i, f := range s.primaries(style) {
-		if s.drawable(f, r) {
-			return f, i == 0
+	for i, p := range s.primaries(style) {
+		if s.drawable(p, r) {
+			return p, i == 0
 		}
 	}
 	k := fallKey{r, style}
-	if f, ok := s.fall[k]; ok {
-		return f, false
+	if fb, ok := s.fall[k]; ok {
+		return fb, false
 	}
 	// The best font fontconfig finds for r, or the next ones if it cannot
-	// draw r (a COLRv1 emoji font).
+	// draw r (a COLRv1 emoji font). nil if none can.
+	var fb *face
 	for nth := 0; nth < maxFallbacks; nth++ {
 		g, err := s.loadNth("", style, r, s.size, nth)
 		if err != nil {
 			break
 		}
 		if s.drawable(g, r) {
-			f = g
+			fb = g
 			break
 		}
 	}
-	s.fall[k] = f
-	return f, false
+	s.fall[k] = fb
+	return fb, false
 }
 
 // maxFallbacks is how many fonts faceFor tries for a character that the
