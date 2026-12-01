@@ -26,32 +26,10 @@ func (a *App) handle(e event) bool {
 		// Let Neovim decide: it asks about unsaved buffers, and ng exits
 		// when the connection closes.
 		a.nv.Command("confirm qall")
-	case C.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-		a.updatePixelSize(false)
-		if a.trace != nil {
-			a.tracef(time.Now(), "window  %dx%d px", a.pixW, a.pixH)
-		}
-		if a.reqW > 0 {
-			// More size changes may follow: answer once they stop.
-			a.settleAt = time.Now().Add(settleDelay)
-		}
-		a.paintDirty()
-		return true
-	case C.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
-		if err := a.loadOptionFonts(); err == nil {
-			a.updatePixelSize(false)
-			a.paintDirty()
-		}
-		return true
-	case C.SDL_EVENT_WINDOW_EXPOSED:
-		return true
-	case C.SDL_EVENT_RENDER_TARGETS_RESET, C.SDL_EVENT_RENDER_DEVICE_RESET:
-		if a.screenTex != nil {
-			C.SDL_DestroyTexture(a.screenTex)
-			a.screenTex = nil
-		}
-		a.resetAtlas()
-		a.paintDirty()
+	case C.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, C.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED,
+		C.SDL_EVENT_WINDOW_EXPOSED, C.SDL_EVENT_RENDER_TARGETS_RESET,
+		C.SDL_EVENT_RENDER_DEVICE_RESET:
+		a.windowChanged(e)
 		return true
 	case C.SDL_EVENT_WINDOW_FOCUS_GAINED, C.SDL_EVENT_WINDOW_FOCUS_LOST:
 		a.focused = e.typ == C.SDL_EVENT_WINDOW_FOCUS_GAINED
@@ -63,61 +41,16 @@ func (a *App) handle(e event) bool {
 		}
 		return true
 	case C.SDL_EVENT_KEY_DOWN:
-		if e.repeat && bool(C.ng_key_up_queued(C.int(e.scan))) {
-			// The key was already released. With Fcitx 5 under Wayland,
-			// SDL sends, on release, the repeats it thinks are due since
-			// the press, although it sent them while the key was held:
-			// the cursor jumped by as many keys when a key held on the
-			// command line was released. No repeat comes after a release.
-			if a.trace != nil {
-				a.tracef(time.Now(), "key     0x%x repeat after release, dropped", e.key)
-			}
-			return false
-		}
-		if a.trace != nil {
-			now := time.Now()
-			// A repeated key's SDL timestamp can be that of the first
-			// press: measure repeats from when ng handled them.
-			event := now.Add(-e.age)
-			if e.repeat {
-				event = now
-			}
-			a.latency.Key(event, now, fmt.Sprintf("%q", rune(e.typed)))
-			a.tracef(now, "key     0x%x typed=%q mod=0x%x repeat=%v kbd=%d stamp=%.3f text-input=%v",
-				e.key, rune(e.typed), e.mod, e.repeat, e.kbd, e.stamp, a.textInput)
-		}
-		a.keyDown(e)
+		a.keyEvent(e)
 	case C.SDL_EVENT_KEY_UP:
 		if a.trace != nil {
 			a.tracef(time.Now(), "keyup   0x%x kbd=%d stamp=%.3f", e.key, e.kbd, e.stamp)
 		}
 	case C.SDL_EVENT_TEXT_EDITING:
-		// The input method's preedit text: drawn by ng at the cursor, not
-		// sent to Neovim until committed (SDL_EVENT_TEXT_INPUT).
-		cursor := e.editStart
-		if cursor < 0 {
-			cursor = utf8.RuneCountInString(e.text)
-		}
-		a.preedit = paint.Preedit{Text: e.text, Cursor: cursor, SelLen: e.editLength}
-		if a.trace != nil {
-			a.tracef(time.Now(), "preedit %q cursor=%d sel=%d", e.text, e.editStart, e.editLength)
-		}
+		a.editing(e)
 		return true
 	case C.SDL_EVENT_TEXT_INPUT:
-		wasComposing := a.preedit.Text != ""
-		a.preedit = paint.Preedit{}
-		if a.suppressText && !wasComposing {
-			a.suppressText = false
-			return false
-		}
-		a.suppressText = false
-		if a.trace != nil {
-			now := time.Now()
-			a.latency.Key(now.Add(-e.age), now, fmt.Sprintf("%q", e.text))
-			a.tracef(now, "commit  %q", e.text)
-		}
-		a.nv.Input(input.Text(e.text))
-		return wasComposing
+		return a.commit(e)
 	case C.SDL_EVENT_MOUSE_BUTTON_DOWN, C.SDL_EVENT_MOUSE_BUTTON_UP,
 		C.SDL_EVENT_MOUSE_MOTION, C.SDL_EVENT_MOUSE_WHEEL:
 		a.mouse(e)
@@ -127,6 +60,95 @@ func (a *App) handle(e event) bool {
 		}
 	}
 	return false
+}
+
+// windowChanged handles a change of the window's size, scale or contents.
+func (a *App) windowChanged(e event) {
+	switch e.typ {
+	case C.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+		a.updatePixelSize(false)
+		if a.trace != nil {
+			a.tracef(time.Now(), "window  %dx%d px", a.pixW, a.pixH)
+		}
+		if a.reqW > 0 {
+			// More size changes may follow: answer once they stop.
+			a.settleAt = time.Now().Add(settleDelay)
+		}
+		a.paintDirty()
+	case C.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+		if err := a.loadOptionFonts(); err == nil {
+			a.updatePixelSize(false)
+			a.paintDirty()
+		}
+	case C.SDL_EVENT_RENDER_TARGETS_RESET, C.SDL_EVENT_RENDER_DEVICE_RESET:
+		if a.screenTex != nil {
+			C.SDL_DestroyTexture(a.screenTex)
+			a.screenTex = nil
+		}
+		a.resetAtlas()
+		a.paintDirty()
+	}
+	// SDL_EVENT_WINDOW_EXPOSED: only present again.
+}
+
+// keyEvent handles a key press.
+func (a *App) keyEvent(e event) {
+	if e.repeat && bool(C.ng_key_up_queued(C.int(e.scan))) {
+		// The key was already released. With Fcitx 5 under Wayland, SDL
+		// sends, on release, the repeats it thinks are due since the
+		// press, although it sent them while the key was held: the
+		// cursor jumped by as many keys when a key held on the command
+		// line was released. No repeat comes after a release.
+		if a.trace != nil {
+			a.tracef(time.Now(), "key     0x%x repeat after release, dropped", e.key)
+		}
+		return
+	}
+	if a.trace != nil {
+		now := time.Now()
+		// A repeated key's SDL timestamp can be that of the first press:
+		// measure repeats from when ng handled them.
+		event := now.Add(-e.age)
+		if e.repeat {
+			event = now
+		}
+		a.latency.Key(event, now, fmt.Sprintf("%q", rune(e.typed)))
+		a.tracef(now, "key     0x%x typed=%q mod=0x%x repeat=%v kbd=%d stamp=%.3f text-input=%v",
+			e.key, rune(e.typed), e.mod, e.repeat, e.kbd, e.stamp, a.textInput)
+	}
+	a.keyDown(e)
+}
+
+// editing takes the input method's preedit text: drawn by ng at the
+// cursor, not sent to Neovim until committed (SDL_EVENT_TEXT_INPUT).
+func (a *App) editing(e event) {
+	cursor := e.editStart
+	if cursor < 0 {
+		cursor = utf8.RuneCountInString(e.text)
+	}
+	a.preedit = paint.Preedit{Text: e.text, Cursor: cursor, SelLen: e.editLength}
+	if a.trace != nil {
+		a.tracef(time.Now(), "preedit %q cursor=%d sel=%d", e.text, e.editStart, e.editLength)
+	}
+}
+
+// commit sends text typed or committed by the input method to Neovim and
+// reports whether the window needs to be presented (a preedit went away).
+func (a *App) commit(e event) bool {
+	wasComposing := a.preedit.Text != ""
+	a.preedit = paint.Preedit{}
+	if a.suppressText && !wasComposing {
+		a.suppressText = false
+		return false
+	}
+	a.suppressText = false
+	if a.trace != nil {
+		now := time.Now()
+		a.latency.Key(now.Add(-e.age), now, fmt.Sprintf("%q", e.text))
+		a.tracef(now, "commit  %q", e.text)
+	}
+	a.nv.Input(input.Text(e.text))
+	return wasComposing
 }
 
 func mods(m uint16) input.Mod {

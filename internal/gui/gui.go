@@ -348,38 +348,10 @@ const (
 func (a *App) loop() error {
 	var ev C.SDL_Event
 	for {
-		if !a.shown {
-			// Show the window even if UIEnter never comes (an old Neovim,
-			// or a config that never finishes), so the user is not left
-			// with nothing.
-			if time.Since(a.traceStart) > showTimeout && a.flushed {
-				a.show()
-				a.paintDirty()
-				a.present()
-			}
-		}
-		if !a.settleAt.IsZero() && !time.Now().Before(a.settleAt) {
-			a.settle()
-			a.present()
-		}
-		got := true
-		switch {
-		case !a.shown:
-			// Wake up regularly while hidden, for the timeout above.
-			got = C.ng_wait_timeout(&ev, 50) != 0
-		case !a.settleAt.IsZero():
-			ms := max(1, int(time.Until(a.settleAt)/time.Millisecond)+1)
-			got = C.ng_wait_timeout(&ev, C.int(ms)) != 0
-		case a.scr.Busy && !a.busySince.IsZero() && !a.busyHidesCursor(time.Now()):
-			// Busy, cursor still shown: wake up when it is to be hidden.
-			ms := max(1, int(time.Until(a.busySince.Add(busyDelay))/time.Millisecond)+1)
-			if got = C.ng_wait_timeout(&ev, C.int(ms)) != 0; !got && a.busyHidesCursor(time.Now()) {
-				a.drawn = true
-			}
-		default:
-			if C.ng_wait(&ev) == 0 {
-				return sdlError("SDL_WaitEvent")
-			}
+		a.timers()
+		got, err := a.wait(&ev)
+		if err != nil {
+			return err
 		}
 		evp := &ev
 		if !got {
@@ -390,20 +362,73 @@ func (a *App) loop() error {
 			return err
 		}
 		if a.drawn {
-			deadline := time.Now().Add(maxDelay)
-			for time.Now().Before(deadline) && C.ng_wait_timeout(&ev, C.int(quietMs)) != 0 {
-				p, closed, err := a.drain(&ev)
-				if err != nil || closed {
-					return err
-				}
-				present = present || p
+			p, closed, err := a.coalesce(&ev)
+			if err != nil || closed {
+				return err
 			}
+			present = present || p
 		}
 		if a.drawn || present {
 			a.drawn = false
 			a.present()
 		}
 	}
+}
+
+// timers does what is due without an event: showing the window after
+// showTimeout, and answering a resize once the size settles.
+func (a *App) timers() {
+	if !a.shown && time.Since(a.traceStart) > showTimeout && a.flushed {
+		// Show the window even if UIEnter never comes (an old Neovim, or
+		// a config that never finishes), so the user is not left with
+		// nothing.
+		a.show()
+		a.paintDirty()
+		a.present()
+	}
+	if !a.settleAt.IsZero() && !time.Now().Before(a.settleAt) {
+		a.settle()
+		a.present()
+	}
+}
+
+// wait waits for the next event into ev, or until the next timer is due
+// (got == false).
+func (a *App) wait(ev *C.SDL_Event) (got bool, err error) {
+	switch {
+	case !a.shown:
+		// Wake up regularly while hidden, for the timeout in timers.
+		return C.ng_wait_timeout(ev, 50) != 0, nil
+	case !a.settleAt.IsZero():
+		ms := max(1, int(time.Until(a.settleAt)/time.Millisecond)+1)
+		return C.ng_wait_timeout(ev, C.int(ms)) != 0, nil
+	case a.scr.Busy && !a.busySince.IsZero() && !a.busyHidesCursor(time.Now()):
+		// Busy, cursor still shown: wake up when it is to be hidden.
+		ms := max(1, int(time.Until(a.busySince.Add(busyDelay))/time.Millisecond)+1)
+		got = C.ng_wait_timeout(ev, C.int(ms)) != 0
+		if !got && a.busyHidesCursor(time.Now()) {
+			a.drawn = true
+		}
+		return got, nil
+	}
+	if C.ng_wait(ev) == 0 {
+		return false, sdlError("SDL_WaitEvent")
+	}
+	return true, nil
+}
+
+// coalesce handles the events that follow a paint within quietMs of each
+// other, for at most maxDelay, so that they are presented together.
+func (a *App) coalesce(ev *C.SDL_Event) (present, closed bool, err error) {
+	deadline := time.Now().Add(maxDelay)
+	for time.Now().Before(deadline) && C.ng_wait_timeout(ev, C.int(quietMs)) != 0 {
+		p, closed, err := a.drain(ev)
+		if err != nil || closed {
+			return present, closed, err
+		}
+		present = present || p
+	}
+	return present, false, nil
 }
 
 // drain handles ev and every other pending event, then applies the queued
@@ -439,81 +464,107 @@ func (a *App) processRedraws() (drawn, closed bool, err error) {
 		return drawn, closed, a.fatal
 	}
 	for _, b := range batches {
-		if b.varName != "" {
-			a.tracef(b.at, "var     g:%s = %v", b.varName, b.varVal)
-			if b.varVal == nil {
-				delete(a.vars, b.varName)
-			} else {
-				a.vars[b.varName] = b.varVal
-			}
-			a.updateTextInput()
-			continue
-		}
-		if b.setSize != nil {
-			a.tracef(b.at, "set size %dx%d (:set columns/lines)", b.setSize[0], b.setSize[1])
-			if a.shown && a.fonts != nil {
-				// Like GVim: the window follows 'columns' and 'lines'.
-				a.resizeWindowToGrid(b.setSize[0], b.setSize[1])
-			}
-			continue
-		}
-		if b.uiEnter {
-			a.tracef(b.at, "startup UIEnter (config has run)")
-			a.uiEntered = true
-			a.nv.EnableTTY() // for vim.ui.img; see its comment
-			if a.flushed && !a.shown {
-				// Nothing may change after UIEnter: show what we have.
-				a.show()
-				a.paintDirty()
-				drawn = true
-			}
-			continue
-		}
-		if a.trace != nil {
-			a.tracef(b.at, "redraw  %s", screen.Describe(b.params))
-		}
-		if r := nvim.ParseRestart(b.params); r != nil {
-			// The old server exits next; attach to r once it has.
-			a.restart = r
-		}
-		flush, err := a.scr.HandleRedraw(b.params)
+		d, err := a.applyBatch(b)
 		if err != nil {
 			return drawn, closed, err
 		}
-		// Replies to what Neovim wrote to the "terminal" (vim.ui.img asks
-		// whether images are supported), and images placed or removed:
-		// those need a present even if no row changed.
-		for _, r := range a.scr.Graphics.TakeResponses() {
-			a.tracef(b.at, "termresponse %q", r)
-			a.nv.TermResponse(r)
-		}
-		if a.scr.Graphics.TakeChanged() && a.shown {
-			drawn = true
-		}
-		switch {
-		case a.scr.Busy && a.busySince.IsZero():
-			a.busySince = b.at
-		case !a.scr.Busy:
-			a.busySince = time.Time{}
-		}
-		if flush {
-			a.flushed = true
-			a.latency.Flush(b.at)
-			a.applyUIChanges()
-			a.keepGridFitted()
-			a.updateTextInput()
-			if a.uiEntered && !a.shown {
-				a.show()
-			}
-			a.paintDirty()
-			drawn = true
-		}
+		drawn = drawn || d
 	}
 	if closed && a.restart != nil {
 		a.restartSession()
 		closed = false
 	}
 	return drawn, closed, nil
+}
+
+// applyBatch applies one queued batch and reports whether it painted.
+func (a *App) applyBatch(b batch) (drawn bool, err error) {
+	switch {
+	case b.varName != "":
+		a.applyVar(b)
+		return false, nil
+	case b.setSize != nil:
+		a.tracef(b.at, "set size %dx%d (:set columns/lines)", b.setSize[0], b.setSize[1])
+		if a.shown && a.fonts != nil {
+			// Like GVim: the window follows 'columns' and 'lines'.
+			a.resizeWindowToGrid(b.setSize[0], b.setSize[1])
+		}
+		return false, nil
+	case b.uiEnter:
+		return a.applyUIEnter(b), nil
+	}
+	return a.applyRedraw(b)
+}
+
+// applyVar records a change of a g:ng_* variable.
+func (a *App) applyVar(b batch) {
+	a.tracef(b.at, "var     g:%s = %v", b.varName, b.varVal)
+	if b.varVal == nil {
+		delete(a.vars, b.varName)
+	} else {
+		a.vars[b.varName] = b.varVal
+	}
+	a.updateTextInput()
+}
+
+// applyUIEnter handles UIEnter, after which the config has run, and
+// reports whether it painted.
+func (a *App) applyUIEnter(b batch) bool {
+	a.tracef(b.at, "startup UIEnter (config has run)")
+	a.uiEntered = true
+	a.nv.EnableTTY() // for vim.ui.img; see its comment
+	if !a.flushed || a.shown {
+		return false
+	}
+	// Nothing may change after UIEnter: show what we have.
+	a.show()
+	a.paintDirty()
+	return true
+}
+
+// applyRedraw applies one redraw notification and reports whether it
+// painted.
+func (a *App) applyRedraw(b batch) (drawn bool, err error) {
+	if a.trace != nil {
+		a.tracef(b.at, "redraw  %s", screen.Describe(b.params))
+	}
+	if r := nvim.ParseRestart(b.params); r != nil {
+		// The old server exits next; attach to r once it has.
+		a.restart = r
+	}
+	flush, err := a.scr.HandleRedraw(b.params)
+	if err != nil {
+		return false, err
+	}
+	// Replies to what Neovim wrote to the "terminal" (vim.ui.img asks
+	// whether images are supported), and images placed or removed:
+	// those need a present even if no row changed.
+	for _, r := range a.scr.Graphics.TakeResponses() {
+		a.tracef(b.at, "termresponse %q", r)
+		a.nv.TermResponse(r)
+	}
+	if a.scr.Graphics.TakeChanged() && a.shown {
+		drawn = true
+	}
+	switch {
+	case a.scr.Busy && a.busySince.IsZero():
+		a.busySince = b.at
+	case !a.scr.Busy:
+		a.busySince = time.Time{}
+	}
+	if !flush {
+		return drawn, nil
+	}
+	a.flushed = true
+	a.latency.Flush(b.at)
+	a.applyUIChanges()
+	a.keepGridFitted()
+	a.updateTextInput()
+	if a.uiEntered && !a.shown {
+		a.show()
+	}
+	a.paintDirty()
+	return true, nil
 }
 
 // applyUIChanges reacts to option_set and set_title after a flush.
