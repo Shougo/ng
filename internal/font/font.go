@@ -849,104 +849,143 @@ func newCanvas(w, h int) *canvas { return &canvas{w: w, h: h, pix: make([]byte, 
 // Coverage keeps the larger value where glyphs overlap; color pixels
 // keep the color of the more opaque one.
 func (c *canvas) draw(bm *C.FT_Bitmap, x0, y0 int, scale float64) {
-	rows, width := int(bm.rows), int(bm.width)
-	if rows == 0 || width == 0 || bm.buffer == nil || scale <= 0 {
+	src, ok := newSource(bm)
+	if !ok || scale <= 0 {
 		return
 	}
-	pitch := int(bm.pitch)
-	absPitch := pitch
-	if absPitch < 0 {
-		absPitch = -absPitch
+	if src.color {
+		c.enableColor()
 	}
-	src := unsafe.Slice((*byte)(unsafe.Pointer(bm.buffer)), absPitch*rows)
-	mode := bm.pixel_mode
-	switch mode {
-	case C.FT_PIXEL_MODE_MONO, C.FT_PIXEL_MODE_GRAY, C.FT_PIXEL_MODE_BGRA:
-	default:
-		return
-	}
-	// sample returns the premultiplied B, G, R and the coverage of the
-	// source pixel at x, y.
-	sample := func(x, y int) (b, g, r, a uint32) {
-		row := src[y*absPitch:]
-		if pitch < 0 {
-			row = src[(rows-1-y)*absPitch:]
-		}
-		switch mode {
-		case C.FT_PIXEL_MODE_MONO:
-			if row[x>>3]&(0x80>>(x&7)) != 0 {
-				return 0xff, 0xff, 0xff, 0xff
-			}
-			return 0, 0, 0, 0
-		case C.FT_PIXEL_MODE_GRAY:
-			v := uint32(row[x])
-			return v, v, v, v
-		default: // BGRA, premultiplied
-			p := row[x*4:]
-			return uint32(p[0]), uint32(p[1]), uint32(p[2]), uint32(p[3])
-		}
-	}
-	color := mode == C.FT_PIXEL_MODE_BGRA
-	if color && c.rgba == nil {
-		c.rgba = make([]byte, c.w*c.h*4)
-		// Gray pixels already drawn become white.
-		for i, a := range c.pix {
-			if a != 0 {
-				c.rgba[i*4], c.rgba[i*4+1], c.rgba[i*4+2], c.rgba[i*4+3] = 0xff, 0xff, 0xff, a
-			}
-		}
-	}
-	dw, dh := width, rows
+	dw, dh := src.w, src.h
 	if scale != 1 {
-		dw = max(1, int(math.Round(float64(width)*scale)))
-		dh = max(1, int(math.Round(float64(rows)*scale)))
+		dw = max(1, int(math.Round(float64(src.w)*scale)))
+		dh = max(1, int(math.Round(float64(src.h)*scale)))
 	}
 	for dy := 0; dy < dh; dy++ {
 		cy := y0 + dy
 		if cy < 0 || cy >= c.h {
 			continue
 		}
-		// The source rows that make up this row: a box filter.
-		sy0, sy1 := dy, dy+1
-		if scale != 1 {
-			sy0 = int(float64(dy) / scale)
-			sy1 = max(sy0+1, min(rows, int(float64(dy+1)/scale)))
-		}
+		sy0, sy1 := span(dy, scale, src.h)
 		for dx := 0; dx < dw; dx++ {
 			cx := x0 + dx
 			if cx < 0 || cx >= c.w {
 				continue
 			}
-			sx0, sx1 := dx, dx+1
-			if scale != 1 {
-				sx0 = int(float64(dx) / scale)
-				sx1 = max(sx0+1, min(width, int(float64(dx+1)/scale)))
-			}
-			var sb, sg, sr, sa, n uint32
-			for y := sy0; y < sy1; y++ {
-				for x := sx0; x < sx1; x++ {
-					b, g, r, a := sample(x, y)
-					sb, sg, sr, sa, n = sb+b, sg+g, sr+r, sa+a, n+1
-				}
-			}
-			a := byte(sa / n)
-			i := cy*c.w + cx
-			if c.rgba != nil && a != 0 && a >= c.pix[i] {
-				o := i * 4
-				if color {
-					// Back from premultiplied to straight alpha.
-					c.rgba[o] = byte(min(255, sr*255/sa))
-					c.rgba[o+1] = byte(min(255, sg*255/sa))
-					c.rgba[o+2] = byte(min(255, sb*255/sa))
-				} else {
-					c.rgba[o], c.rgba[o+1], c.rgba[o+2] = 0xff, 0xff, 0xff
-				}
-				c.rgba[o+3] = a
-			}
-			if a > c.pix[i] {
-				c.pix[i] = a
-			}
+			sx0, sx1 := span(dx, scale, src.w)
+			c.put(cy*c.w+cx, src.sum(sx0, sx1, sy0, sy1), src.color)
 		}
+	}
+}
+
+// span is the range [lo, hi) of source pixels that make up pixel d of a
+// bitmap n pixels long resized by scale: a box filter.
+func span(d int, scale float64, n int) (lo, hi int) {
+	if scale == 1 {
+		return d, d + 1
+	}
+	lo = int(float64(d) / scale)
+	return lo, max(lo+1, min(n, int(float64(d+1)/scale)))
+}
+
+// enableColor makes the canvas keep color: gray pixels already drawn
+// become white.
+func (c *canvas) enableColor() {
+	if c.rgba != nil {
+		return
+	}
+	c.rgba = make([]byte, c.w*c.h*4)
+	for i, a := range c.pix {
+		if a != 0 {
+			c.rgba[i*4], c.rgba[i*4+1], c.rgba[i*4+2], c.rgba[i*4+3] = 0xff, 0xff, 0xff, a
+		}
+	}
+}
+
+// put sets pixel i of the canvas from the source pixels summed in px.
+func (c *canvas) put(i int, px pixelSum, color bool) {
+	a := byte(px.a / px.n)
+	if c.rgba != nil && a != 0 && a >= c.pix[i] {
+		o := i * 4
+		if color {
+			// Back from premultiplied to straight alpha.
+			c.rgba[o] = byte(min(255, px.r*255/px.a))
+			c.rgba[o+1] = byte(min(255, px.g*255/px.a))
+			c.rgba[o+2] = byte(min(255, px.b*255/px.a))
+		} else {
+			c.rgba[o], c.rgba[o+1], c.rgba[o+2] = 0xff, 0xff, 0xff
+		}
+		c.rgba[o+3] = a
+	}
+	if a > c.pix[i] {
+		c.pix[i] = a
+	}
+}
+
+// source reads the pixels of a FreeType bitmap.
+type source struct {
+	buf           []byte
+	w, h          int
+	pitch, apitch int
+	mode          C.uchar
+	color         bool // BGRA, premultiplied
+}
+
+// pixelSum is the sum of the premultiplied b, g, r and the coverage a of
+// n source pixels.
+type pixelSum struct{ b, g, r, a, n uint32 }
+
+// newSource reports false for an empty bitmap or a pixel mode ng does
+// not draw.
+func newSource(bm *C.FT_Bitmap) (source, bool) {
+	s := source{w: int(bm.width), h: int(bm.rows), pitch: int(bm.pitch), mode: bm.pixel_mode}
+	if s.h == 0 || s.w == 0 || bm.buffer == nil {
+		return s, false
+	}
+	switch s.mode {
+	case C.FT_PIXEL_MODE_MONO, C.FT_PIXEL_MODE_GRAY, C.FT_PIXEL_MODE_BGRA:
+	default:
+		return s, false
+	}
+	s.apitch = s.pitch
+	if s.apitch < 0 {
+		s.apitch = -s.apitch
+	}
+	s.buf = unsafe.Slice((*byte)(unsafe.Pointer(bm.buffer)), s.apitch*s.h)
+	s.color = s.mode == C.FT_PIXEL_MODE_BGRA
+	return s, true
+}
+
+// sum adds up the source pixels in [x0, x1) x [y0, y1).
+func (s source) sum(x0, x1, y0, y1 int) pixelSum {
+	var p pixelSum
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			b, g, r, a := s.at(x, y)
+			p = pixelSum{p.b + b, p.g + g, p.r + r, p.a + a, p.n + 1}
+		}
+	}
+	return p
+}
+
+// at returns the premultiplied B, G, R and the coverage of pixel x, y.
+func (s source) at(x, y int) (b, g, r, a uint32) {
+	row := s.buf[y*s.apitch:]
+	if s.pitch < 0 {
+		row = s.buf[(s.h-1-y)*s.apitch:]
+	}
+	switch s.mode {
+	case C.FT_PIXEL_MODE_MONO:
+		if row[x>>3]&(0x80>>(x&7)) != 0 {
+			return 0xff, 0xff, 0xff, 0xff
+		}
+		return 0, 0, 0, 0
+	case C.FT_PIXEL_MODE_GRAY:
+		v := uint32(row[x])
+		return v, v, v, v
+	default: // BGRA, premultiplied
+		p := row[x*4:]
+		return uint32(p[0]), uint32(p[1]), uint32(p[2]), uint32(p[3])
 	}
 }
 

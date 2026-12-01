@@ -110,26 +110,35 @@ func (t *Terminal) escape(b []byte) (n int, complete bool) {
 		}
 		return 0, false
 	case '_', ']', 'P', '^', 'X': // APC, OSC, DCS, PM, SOS: up to ST (or BEL for OSC)
-		for i := 2; i < len(b); i++ {
-			if b[i] == 0x07 && b[1] == ']' {
-				return i + 1, true
-			}
-			if b[i] == 0x1b {
-				if i+1 >= len(b) {
-					return 0, false
-				}
-				if b[i+1] == '\\' {
-					if b[1] == '_' && i > 2 && b[2] == 'G' {
-						t.graphics(b[3:i])
-					}
-					return i + 2, true
-				}
-			}
+		end, n, complete := stringEnd(b)
+		if complete && b[1] == '_' && end > 2 && b[2] == 'G' {
+			t.graphics(b[3:end])
 		}
-		return 0, false
+		return n, complete
 	default: // two-byte sequences and anything unknown
 		return 2, true
 	}
+}
+
+// stringEnd finds the end of the control string that b starts with: the
+// body ends at b[end], and the sequence with its terminator (ST, or BEL
+// for OSC) is n bytes long. complete is false if b ends first.
+func stringEnd(b []byte) (end, n int, complete bool) {
+	for i := 2; i < len(b); i++ {
+		if b[i] == 0x07 && b[1] == ']' {
+			return i, i + 1, true
+		}
+		if b[i] != 0x1b {
+			continue
+		}
+		if i+1 >= len(b) {
+			return 0, 0, false
+		}
+		if b[i+1] == '\\' {
+			return i, i + 2, true
+		}
+	}
+	return 0, 0, false
 }
 
 func (t *Terminal) csi(params []byte, final byte) {
