@@ -53,6 +53,9 @@ func Row(p Painter, s *screen.Screen, f *font.Set, row int) {
 			continue
 		}
 		a := s.Attr(c.HL)
+		if a.Conceal {
+			continue
+		}
 		fg, _, _ := s.Colors(c.HL)
 		x := col * f.CellW
 		if g := glyph(s, f, row, col, w, styleOf(a)); !g.Empty() {
@@ -83,10 +86,11 @@ func spillGlyph(s *screen.Screen, f *font.Set, row, col, w int, style font.Style
 
 func blank(text string) bool { return text == "" || text == " " }
 
-// decorate draws underlines and strikethrough inside the cell box.
+// decorate draws underlines, strikethrough and overline inside the cell
+// box.
 func decorate(p Painter, f *font.Set, a screen.Attr, x, y, w int, fg screen.Color) {
 	if !(a.Underline || a.Undercurl || a.Underdouble || a.Underdotted ||
-		a.Underdashed || a.Strikethrough) {
+		a.Underdashed || a.Strikethrough || a.Overline) {
 		return
 	}
 	sp := a.SP
@@ -94,6 +98,11 @@ func decorate(p Painter, f *font.Set, a screen.Attr, x, y, w int, fg screen.Colo
 		sp = fg
 	}
 	t := max(1, f.CellH/16)
+	if a.Overline {
+		// In the text color, as terminals draw it: 'special' is the color
+		// of underlines only.
+		p.FillRect(x, y, w, t, fg)
+	}
 	uy := min(f.Baseline+max(1, f.CellH/14), f.CellH-t)
 	switch {
 	case a.Underline:
@@ -177,7 +186,7 @@ func Cursor(p Painter, s *screen.Screen, f *font.Set, focused bool) {
 		a := s.Attr(c.HL)
 		g, covered := spillGlyph(s, f, row, col, w, styleOf(a))
 		p.FillRect(x, y, covered*f.CellW, f.CellH, bg)
-		if !g.Empty() {
+		if !g.Empty() && !a.Conceal {
 			p.DrawGlyph(g, x+g.X, y+g.Y, fg)
 		}
 	}

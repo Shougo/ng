@@ -159,12 +159,17 @@ func loadFontB() (*font.Set, error) {
 	return font.NewSet("Courier 10 Pitch,monospace:h11", "", 96, 0)
 }
 
-type recorder struct{ rects [][4]int }
+type recorder struct {
+	rects  [][4]int
+	colors []screen.Color
+	glyphs int
+}
 
 func (r *recorder) FillRect(x, y, w, h int, c screen.Color) {
 	r.rects = append(r.rects, [4]int{x, y, w, h})
+	r.colors = append(r.colors, c)
 }
-func (r *recorder) DrawGlyph(g *font.Glyph, x, y int, c screen.Color) {}
+func (r *recorder) DrawGlyph(g *font.Glyph, x, y int, c screen.Color) { r.glyphs++ }
 
 func TestDecorationsStayInRow(t *testing.T) {
 	f := loadFont(t)
@@ -183,6 +188,64 @@ func TestDecorationsStayInRow(t *testing.T) {
 		if r[1] < f.CellH || r[1]+r[3] > 2*f.CellH {
 			t.Errorf("rect %v leaves row 1 (%d..%d)", r, f.CellH, 2*f.CellH)
 		}
+	}
+}
+
+// Overline is a line at the top of the cell in the text color, also with
+// a 'special' color set.
+func TestOverline(t *testing.T) {
+	f := loadFont(t)
+	s := screen.New(2, 2)
+	redraw(t, s,
+		[]any{"hl_attr_define",
+			[]any{int64(1), map[string]any{"overline": true, "foreground": int64(0x00ff00), "special": int64(0xff0000)}, map[string]any{}, []any{}}},
+		[]any{"grid_line", []any{int64(1), int64(1), int64(0), []any{[]any{"a", int64(1)}}, false}},
+	)
+	if !s.Attr(1).Overline {
+		t.Fatal("overline not parsed")
+	}
+	rec := &recorder{}
+	Row(rec, s, f, 1)
+	found := false
+	for i, r := range rec.rects {
+		if r[0] == 0 && r[1] == f.CellH && r[2] == f.CellW && r[3] < f.CellH {
+			found = true
+			if rec.colors[i] != 0x00ff00 {
+				t.Errorf("overline color %06x, want the text color", rec.colors[i])
+			}
+		}
+	}
+	if !found {
+		t.Errorf("no overline at the top of the cell: %v", rec.rects)
+	}
+}
+
+// Concealed text draws its background only, also under a block cursor.
+func TestConceal(t *testing.T) {
+	f := loadFont(t)
+	s := screen.New(3, 1)
+	redraw(t, s,
+		[]any{"hl_attr_define",
+			[]any{int64(1), map[string]any{"conceal": true, "underline": true, "background": int64(0x0000ff)}, map[string]any{}, []any{}}},
+		[]any{"grid_line", []any{int64(1), int64(0), int64(0), []any{[]any{"a", int64(1)}, []any{"b", int64(0)}}, false}},
+	)
+	if !s.Attr(1).Conceal {
+		t.Fatal("conceal not parsed")
+	}
+	rec := &recorder{}
+	Row(rec, s, f, 0)
+	if rec.glyphs != 1 {
+		t.Errorf("%d glyphs drawn, want only the unconcealed one", rec.glyphs)
+	}
+	for i, r := range rec.rects {
+		if r[0] == 0 && rec.colors[i] != 0x0000ff {
+			t.Errorf("concealed cell got %v in %06x, want its background only", r, rec.colors[i])
+		}
+	}
+	rec = &recorder{}
+	Cursor(rec, s, f, true)
+	if rec.glyphs != 0 {
+		t.Error("the cursor shows the concealed text")
 	}
 }
 

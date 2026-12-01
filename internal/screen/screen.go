@@ -44,7 +44,10 @@ type Attr struct {
 	Underdouble   bool
 	Underdotted   bool
 	Underdashed   bool
-	Blend         int
+	Overline      bool
+	// Conceal hides the text; the background is still drawn.
+	Conceal bool
+	Blend   int
 }
 
 var defaultAttr = Attr{FG: Default, BG: Default, SP: Default}
@@ -482,6 +485,7 @@ func parseAttr(m map[string]any) Attr {
 	a.Underline, a.Undercurl = flag("underline"), flag("undercurl")
 	a.Underdouble, a.Underdotted = flag("underdouble"), flag("underdotted")
 	a.Underdashed = flag("underdashed")
+	a.Overline, a.Conceal = flag("overline"), flag("conceal")
 	if v, ok := m["blend"]; ok {
 		n, _ := msgpack.ToInt(v)
 		a.Blend = int(n)
