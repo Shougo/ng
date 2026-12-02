@@ -94,7 +94,7 @@ func TestIncrementalRepaintMatchesFullPaint(t *testing.T) {
 func TestScrollRepaintMatchesFullPaint(t *testing.T) {
 	f := loadFont(t)
 	s := screen.New(8, 4)
-	for r := int64(0); r < 4; r++ {
+	for r := range int64(4) {
 		redraw(t, s, gridLine(r, "日", "", "本", "", string(rune('a'+r))))
 	}
 	s.TakeDirty()

@@ -71,7 +71,7 @@ func Parse(args []string, out io.Writer) (*Config, error) {
 // "--server=<AutoServer>", since package flag requires a value.
 func allowBareServer(args []string) []string {
 	out := make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
+	for i := range args {
 		a := args[i]
 		if a == "--" {
 			return append(out, args[i:]...)

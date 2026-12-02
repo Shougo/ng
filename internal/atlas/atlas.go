@@ -41,8 +41,8 @@ func AlphaToRGBA(pix []byte, w, h, stride int, dst []byte) []byte {
 		dst = make([]byte, n)
 	}
 	dst = dst[:n]
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			o := (y*w + x) * 4
 			dst[o], dst[o+1], dst[o+2] = 0xff, 0xff, 0xff
 			dst[o+3] = pix[y*stride+x]

@@ -441,7 +441,7 @@ func (d *Decoder) array(n int) (any, error) {
 		return nil, errTooLarge
 	}
 	a := make([]any, 0, min(n, 4096))
-	for i := 0; i < n; i++ {
+	for range n {
 		v, err := d.Decode()
 		if err != nil {
 			return nil, unexpected(err)
@@ -457,7 +457,7 @@ func (d *Decoder) mapN(n int) (any, error) {
 	}
 	m := make(map[string]any, min(n, 4096))
 	var other map[any]any
-	for i := 0; i < n; i++ {
+	for range n {
 		k, err := d.Decode()
 		if err != nil {
 			return nil, unexpected(err)

@@ -52,7 +52,7 @@ func TestKeystrokesAreSeparateFrames(t *testing.T) {
 // presented at least once per MaxDelay.
 func TestStreamIsCapped(t *testing.T) {
 	var arrivals []time.Duration
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		arrivals = append(arrivals, time.Duration(i)*time.Millisecond)
 	}
 	got := Schedule(arrivals)

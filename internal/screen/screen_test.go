@@ -105,7 +105,7 @@ func TestConversionRedrawsWholeRow(t *testing.T) {
 
 func TestScrollUpAndDown(t *testing.T) {
 	s := New(4, 4)
-	for r := int64(0); r < 4; r++ {
+	for r := range int64(4) {
 		apply(t, s, ev("grid_line", line(r, 0, cell(string(rune('a'+r)), 0, 4))))
 	}
 	s.TakeDirty()

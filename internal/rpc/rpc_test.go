@@ -76,7 +76,7 @@ func TestCallError(t *testing.T) {
 func TestConcurrentCalls(t *testing.T) {
 	c, _ := newPair(t, nil, nil)
 	var wg sync.WaitGroup
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()

@@ -611,7 +611,7 @@ func (s *Set) faceFor(r rune, style Style, cells int) (f *face, primary bool) {
 	// The best font fontconfig finds for r, or the next ones if it cannot
 	// draw r (a COLRv1 emoji font). nil if none can.
 	var fb *face
-	for nth := 0; nth < maxFallbacks; nth++ {
+	for nth := range maxFallbacks {
 		g, err := s.loadNth("", style, r, s.size, nth)
 		if err != nil {
 			break
@@ -1005,12 +1005,12 @@ func (c *canvas) trim() *Glyph {
 	}
 	w, h := maxX-minX+1, maxY-minY+1
 	g := &Glyph{X: minX, Y: minY, W: w, H: h, Stride: w, Pix: make([]byte, w*h)}
-	for y := 0; y < h; y++ {
+	for y := range h {
 		copy(g.Pix[y*w:(y+1)*w], c.pix[(minY+y)*c.w+minX:])
 	}
 	if c.rgba != nil {
 		g.RGBA = make([]byte, w*h*4)
-		for y := 0; y < h; y++ {
+		for y := range h {
 			copy(g.RGBA[y*w*4:(y+1)*w*4], c.rgba[((minY+y)*c.w+minX)*4:])
 		}
 	}

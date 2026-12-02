@@ -45,7 +45,7 @@ func TestLargeArrayAndMap(t *testing.T) {
 	for i := range a {
 		a[i] = int64(i)
 	}
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		m[strings.Repeat("k", i+1)] = int64(i)
 	}
 	for _, want := range []any{a, m} {
@@ -125,13 +125,13 @@ func TestExtInt(t *testing.T) {
 func TestStream(t *testing.T) {
 	var buf bytes.Buffer
 	enc := NewEncoder(&buf)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if err := enc.Encode([]any{int64(i), "x"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	dec := NewDecoder(&buf)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		v, err := dec.Decode()
 		if err != nil {
 			t.Fatal(err)

@@ -10,7 +10,7 @@ import (
 // mixed ASCII and Japanese text in several highlights.
 func fullScreen(cols, rows int) []any {
 	params := []any{}
-	for r := 0; r < rows; r++ {
+	for r := range rows {
 		cells := []any{}
 		col := 0
 		for col < cols {
@@ -43,7 +43,7 @@ func BenchmarkFullRepaint(b *testing.B) {
 	p := NewImagePainter(200*f.CellW, 60*f.CellH)
 	rec := &recorder{}
 	b.Run("screen-only", func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			s.HandleRedraw(ev)
 			s.TakeDirty()
 		}
@@ -51,7 +51,7 @@ func BenchmarkFullRepaint(b *testing.B) {
 	b.Run("ops", func(b *testing.B) {
 		// Building draw operations without rasterizing to an image: the
 		// work the SDL path does on the CPU before the GPU blits glyphs.
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			s.HandleRedraw(ev)
 			for _, r := range s.TakeDirty() {
 				rec.rects = rec.rects[:0]
@@ -60,7 +60,7 @@ func BenchmarkFullRepaint(b *testing.B) {
 		}
 	})
 	b.Run("image", func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			s.HandleRedraw(ev)
 			for _, r := range s.TakeDirty() {
 				Row(p, s, f, r)

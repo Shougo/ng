@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -81,7 +82,7 @@ func (t *Terminal) Feed(data []byte) {
 		}
 		n, complete := t.escape(buf[i:])
 		if !complete {
-			t.pending = append([]byte(nil), buf[i:]...)
+			t.pending = slices.Clone(buf[i:])
 			return
 		}
 		i += n
@@ -162,7 +163,7 @@ func (t *Terminal) csi(params []byte, final byte) {
 func (t *Terminal) graphics(body []byte) {
 	ctrl, payload, _ := bytes.Cut(body, []byte{';'})
 	c := map[string]string{}
-	for _, kv := range strings.Split(string(ctrl), ",") {
+	for kv := range strings.SplitSeq(string(ctrl), ",") {
 		if k, v, ok := strings.Cut(kv, "="); ok {
 			c[k] = v
 		}
@@ -189,7 +190,7 @@ func (t *Terminal) graphics(body []byte) {
 	case "t", "T":
 		if c["m"] == "1" {
 			t.loading, t.loadControl, t.loadQuiet = true, c, quiet
-			t.loadData = append([]byte(nil), payload...)
+			t.loadData = slices.Clone(payload)
 			return
 		}
 		t.finishLoad(c, payload, quiet)
