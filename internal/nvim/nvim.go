@@ -315,9 +315,42 @@ end`
 
 // Bootstrap is the Lua ng runs in Neovim before attaching. Prepare passes
 // ng's channel id as its first argument.
-const Bootstrap = "local chan = ...\nvim.g.ng = 1\n" + pasteLua + "\n" + uiEnterLua + "\n" + setSizeLua + "\n" + varsLua
+const Bootstrap = "local chan = ...\nvim.g.ng = 1\n" + pasteLua + "\n" + copyLua + "\n" + uiEnterLua + "\n" + setSizeLua + "\n" + varsLua
 
 var pasteSeq atomic.Int64
+
+// Copy asks Neovim for the text Ctrl+Shift+C copies: the command line
+// being typed (including a search pattern), or the Visual or Select mode
+// selection, linewise ending in a newline as "+y yanks it. Neovim sends it
+// back in a CopyNotification; in other modes it sends nothing. The mode
+// does not change. The request goes through the input queue, after the
+// keys typed before it, as Paste does. It does not wait.
+func (n *Nvim) Copy() error {
+	return n.Input("<Cmd>lua require'ng_copy'()<CR>")
+}
+
+// CopyNotification carries the text of Copy.
+const CopyNotification = "ng_copy"
+
+// copyLua defines the function the <Cmd> key of Copy calls. It expects
+// ng's channel id in the variable chan.
+const copyLua = `
+package.loaded.ng_copy = function()
+  local m = vim.api.nvim_get_mode().mode:sub(1, 1)
+  local text
+  if m == 'c' then
+    text = vim.fn.getcmdline()
+  else
+    local sel = { s = 'v', S = 'V', ['\19'] = '\22' }
+    m = sel[m] or m
+    if m ~= 'v' and m ~= 'V' and m ~= '\22' then
+      return
+    end
+    local lines = vim.fn.getregion(vim.fn.getpos('v'), vim.fn.getpos('.'), { type = m })
+    text = table.concat(lines, '\n') .. (m == 'V' and '\n' or '')
+  end
+  vim.rpcnotify(chan, '` + CopyNotification + `', text)
+end`
 
 // SetFocus tells Neovim whether the window has focus (FocusGained/Lost).
 func (n *Nvim) SetFocus(focused bool) error {

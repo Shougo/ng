@@ -118,6 +118,7 @@ type batch struct {
 	setSize []int  // columns, lines from SetSizeNotification
 	varName string // VarNotification
 	varVal  any
+	copy    *string // CopyNotification
 }
 
 // tracef writes a timestamped line to the trace, if enabled.
@@ -159,6 +160,12 @@ func (a *App) Enqueue(method string, params []any) {
 		}
 		name, _ := params[0].(string)
 		b = batch{at: time.Now(), varName: name, varVal: params[1]}
+	case nvim.CopyNotification:
+		if len(params) != 1 {
+			return
+		}
+		text, _ := params[0].(string)
+		b = batch{at: time.Now(), copy: &text}
 	case nvim.SetSizeNotification:
 		if len(params) != 2 {
 			return
@@ -492,6 +499,10 @@ func (a *App) applyBatch(b batch) (drawn bool, err error) {
 		return false, nil
 	case b.uiEnter:
 		return a.applyUIEnter(b), nil
+	case b.copy != nil:
+		a.tracef(b.at, "copy    %d bytes", len(*b.copy))
+		setClipboard(*b.copy)
+		return false, nil
 	}
 	return a.applyRedraw(b)
 }

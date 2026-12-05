@@ -38,6 +38,7 @@ type harness struct {
 	uiEntered chan struct{}
 	setSize   chan []any
 	vars      chan []any
+	copies    chan string
 	restart   chan *nvim.Restart // nil: not watched
 }
 
@@ -49,7 +50,7 @@ func start(t *testing.T, cols, rows int, withPaint bool, args ...string) *harnes
 	}
 	h := &harness{t: t, scr: screen.New(cols, rows), flushed: make(chan struct{}, 1),
 		uiEntered: make(chan struct{}, 1), setSize: make(chan []any, 16),
-		vars: make(chan []any, 16)}
+		vars: make(chan []any, 16), copies: make(chan string, 16)}
 	if withPaint {
 		f, err := font.NewSet("Courier 10 Pitch,DejaVu Sans Mono,monospace:h11", "", 96, 0)
 		if err != nil {
@@ -82,6 +83,11 @@ func start(t *testing.T, cols, rows int, withPaint bool, args ...string) *harnes
 }
 
 func (h *harness) onNotify(method string, params []any) {
+	if method == nvim.CopyNotification {
+		text, _ := params[0].(string)
+		h.copies <- text
+		return
+	}
 	if method == nvim.VarNotification {
 		if h.vars != nil {
 			h.vars <- params
@@ -358,4 +364,48 @@ func TestPaste(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Error("paste on the command line did not arrive")
+}
+
+// Ctrl+Shift+C copies the command line being typed or the Visual
+// selection, after the keys typed before it, and leaves the mode as it
+// is; other modes copy nothing.
+func TestCopy(t *testing.T) {
+	h := start(t, 40, 6, false)
+	copied := func(want string) {
+		t.Helper()
+		if err := h.nv.Copy(); err != nil {
+			t.Fatal(err)
+		}
+		if want == "" {
+			// Nothing comes; a marker sent after it must come first.
+			h.input("<C-\\><C-n>:marker")
+			h.nv.Copy()
+			want = "marker"
+			defer h.input("<C-\\><C-n>")
+		}
+		select {
+		case got := <-h.copies:
+			if got != want {
+				t.Errorf("copied %q, want %q", got, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Errorf("nothing copied, want %q", want)
+		}
+	}
+	if _, err := h.nv.Call("nvim_buf_set_lines", 0, 0, -1, true, []string{"one two", "three"}); err != nil {
+		t.Fatal(err)
+	}
+	copied("") // Normal mode
+	h.input(":echo 'あ'")
+	copied("echo 'あ'")
+	h.input("<C-\\><C-n>") // not <C-c>: it would drop the keys after it
+	h.input("ggwve") // sent right before the copy, as when typed fast
+	copied("two")
+	h.input("<Esc>ggVj")
+	copied("one two\nthree\n")
+	if m, _ := h.nv.Call("nvim_get_mode"); m.(map[string]any)["mode"] != "V" {
+		t.Errorf("mode changed to %v", m)
+	}
+	h.input("<Esc>i")
+	copied("") // Insert mode
 }

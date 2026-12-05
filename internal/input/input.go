@@ -157,6 +157,13 @@ func IsPaste(ch rune, m Mod) bool {
 	return (ch == 'v' || ch == 'V') && m&(ModCtrl|ModShift|ModAlt|ModSuper) == ModCtrl|ModShift
 }
 
+// IsCopy reports whether the key is Ctrl+Shift+C, which copies the
+// selection to the clipboard as in terminal emulators. ch is the unshifted
+// character.
+func IsCopy(ch rune, m Mod) bool {
+	return (ch == 'c' || ch == 'C') && m&(ModCtrl|ModShift|ModAlt|ModSuper) == ModCtrl|ModShift
+}
+
 // IMEWanted reports whether the input method should be active in a Neovim
 // mode (a name from mode_info_set, as in mode_change). With insertOnly
 // (the default, g:ng_ime_insert_only) it is active only where text is

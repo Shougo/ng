@@ -66,7 +66,10 @@ declined.
 - Clipboard integration beyond what a terminal does: yank and put use
   Neovim's own clipboard provider (`"+y`, `"+p`). Like a terminal, ng
   pastes the clipboard with **Ctrl+Shift+V** (as a bracketed paste, via
-  `nvim_paste`).
+  `nvim_paste`) and copies with **Ctrl+Shift+C**: the command line being
+  typed, or the Visual selection (the mode stays as it is). ng writes the
+  clipboard itself, so Ctrl+Shift+C works without a clipboard provider.
+  Elsewhere it does nothing; it is never sent to Neovim as Ctrl+C.
 
 ## The same screen as the terminal
 
@@ -99,7 +102,7 @@ What follows from it:
 
 ng differs from a terminal only where a window can do better without
 changing what Neovim shows: how glyphs are rendered (fonts, fallback,
-fitting into cells), input methods, Ctrl+Shift+V pasting, and images
+fitting into cells), input methods, Ctrl+Shift+V and Ctrl+Shift+C, and images
 through `vim.ui.img`.
 
 ## Images

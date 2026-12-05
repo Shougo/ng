@@ -114,3 +114,21 @@ func TestDirectText(t *testing.T) {
 		}
 	}
 }
+
+func TestIsCopy(t *testing.T) {
+	for _, c := range []struct {
+		ch   rune
+		m    Mod
+		want bool
+	}{
+		{'c', ModCtrl | ModShift, true},
+		{'C', ModCtrl | ModShift, true},
+		{'c', ModCtrl, false}, // <C-c> stays Neovim's
+		{'c', ModCtrl | ModShift | ModAlt, false},
+		{'v', ModCtrl | ModShift, false},
+	} {
+		if got := IsCopy(c.ch, c.m); got != c.want {
+			t.Errorf("IsCopy(%q,%d)=%v", c.ch, c.m, got)
+		}
+	}
+}

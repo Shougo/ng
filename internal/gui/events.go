@@ -1,6 +1,7 @@
 package gui
 
 /*
+#include <stdlib.h>
 #include "sdl.h"
 */
 import "C"
@@ -236,6 +237,13 @@ func (a *App) keyDown(e event) {
 		a.suppressText = true
 		return
 	}
+	// Ctrl+Shift+C copies, also as in terminal emulators; it must not reach
+	// Neovim as <C-c>, which would cancel the command line being copied.
+	if e.key < C.SDLK_SCANCODE_MASK && input.IsCopy(rune(e.key), m) {
+		a.nv.Copy()
+		a.suppressText = true
+		return
+	}
 	// Printable key with Ctrl/Alt/Super: SDL may or may not also send a
 	// text event for it, so the next text event is dropped.
 	if e.key < C.SDLK_SCANCODE_MASK {
@@ -262,6 +270,14 @@ func (a *App) paste() {
 	C.SDL_free(unsafe.Pointer(p))
 	// Paste waits for Neovim to store the text; never block the window.
 	go a.nv.Paste(text)
+}
+
+// setClipboard puts text on the clipboard. ng writes it itself, so
+// Ctrl+Shift+C needs no clipboard provider in Neovim.
+func setClipboard(text string) {
+	cs := C.CString(text)
+	defer C.free(unsafe.Pointer(cs))
+	C.SDL_SetClipboardText(cs)
 }
 
 func (a *App) cellAt(x, y float32) (row, col int) {
