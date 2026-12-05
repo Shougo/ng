@@ -502,12 +502,48 @@ func TestOneCellFallbackIgnoresLocale(t *testing.T) {
 		t.Skip(s.Warnings)
 	}
 	for _, r := range []string{"↑", "▲", "○"} {
-		f, _ := s.faceFor([]rune(r)[0], 0, 1)
+		f, _ := s.faceFor([]rune(r)[0], 0, 1, false)
 		if f == nil {
 			t.Skipf("no font has %s", r)
 		}
 		if g := s.Glyph(r, 0, 1); g.Wide {
 			t.Errorf("%s from %s is a wide glyph shrunk into one cell", r, f.path)
 		}
+	}
+}
+
+func TestIsEmoji(t *testing.T) {
+	for text, want := range map[string]bool{
+		"😀": true, "🎉": true, "✨": true, "⌚": true,
+		"❤": false, "❤️": true, // VS16 asks for emoji
+		"☺": false, "☺︎": false, "⌚︎": false, // VS15 asks for text
+		"1️⃣": true, "🇯🇵": true,
+		"a": false, "あ": false, "★": false, "▲": false,
+	} {
+		if got := isEmoji(text); got != want {
+			t.Errorf("isEmoji(%q) = %v", text, got)
+		}
+	}
+}
+
+// An emoji is drawn in color even when guifontwide has a black and white
+// glyph for it, as terminals draw it: DejaVu Sans has 😀.
+func TestEmojiInColorBeforeGuifontwide(t *testing.T) {
+	s, err := NewSet("DejaVu Sans Mono:h12", "DejaVu Sans:h12", 96, 0)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer s.Close()
+	if len(s.Warnings) != 0 {
+		t.Skip(s.Warnings)
+	}
+	if s.emojiFace('🎉') == nil {
+		t.Skip("no color emoji font")
+	}
+	if g := s.Glyph("😀", 0, 2); g.RGBA == nil {
+		t.Error("😀 is drawn in black and white from guifontwide")
+	}
+	if g := s.Glyph("☺︎", 0, 1); g.RGBA != nil {
+		t.Error("☺︎ (VS15, text) is drawn in color")
 	}
 }

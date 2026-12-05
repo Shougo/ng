@@ -287,6 +287,7 @@ type Set struct {
 	byStyle map[Style][]*face // guifont faces, in order
 	wideBy  map[Style][]*face // guifontwide faces
 	fall    map[fallKey]*face
+	emoji   map[rune]*face // emojiFace
 	glyphs  map[glyphKey]*Glyph
 
 	// Cell geometry in pixels.
@@ -328,6 +329,7 @@ func NewSet(guifont, guifontwide string, dpi float64, linespace int) (*Set, erro
 		byStyle: map[Style][]*face{},
 		wideBy:  map[Style][]*face{},
 		fall:    map[fallKey]*face{},
+		emoji:   map[rune]*face{},
 		glyphs:  map[glyphKey]*Glyph{},
 	}
 	if C.FT_Init_FreeType(&s.lib) != 0 {
@@ -601,9 +603,15 @@ func (s *Set) drawable(f *face, r rune) bool {
 	return ok
 }
 
-// faceFor picks the font for r: 'guifontwide' for double-width cells, then
-// 'guifont' in order, then a fontconfig fallback.
-func (s *Set) faceFor(r rune, style Style, cells int) (f *face, primary bool) {
+// faceFor picks the font for r: a color emoji font for an emoji (see
+// emojiFace), then 'guifontwide' for double-width cells, then 'guifont' in
+// order, then a fontconfig fallback.
+func (s *Set) faceFor(r rune, style Style, cells int, emoji bool) (f *face, primary bool) {
+	if emoji {
+		if e := s.emojiFace(r); e != nil {
+			return e, false
+		}
+	}
 	if cells == 2 {
 		for _, w := range s.wides(style) {
 			if s.drawable(w, r) {
@@ -635,6 +643,31 @@ func (s *Set) faceFor(r rune, style Style, cells int) (f *face, primary bool) {
 	}
 	s.fall[k] = fb
 	return fb, false
+}
+
+// emojiFace returns a color font that draws r, found through fontconfig's
+// "emoji" family, or nil. An emoji comes from it before guifont and
+// guifontwide, as terminals draw emoji in color: monospaced fonts such as
+// VL Gothic, DejaVu Sans and FreeMono have black and white 😀 or ✨, and
+// fontconfig ranks them before Noto Color Emoji. Emoji are drawn in the
+// regular style.
+func (s *Set) emojiFace(r rune) *face {
+	if f, ok := s.emoji[r]; ok {
+		return f
+	}
+	var found *face
+	for nth := range maxFallbacks {
+		f, err := s.match("emoji", 0, r, s.size, nth, false)
+		if err != nil {
+			break
+		}
+		if f.color && s.drawable(f, r) {
+			found = f
+			break
+		}
+	}
+	s.emoji[r] = found
+	return found
 }
 
 // maxFallbacks is how many fonts faceFor tries for a character that the
@@ -726,7 +759,7 @@ func (s *Set) render(text string, style Style, cells int, spill bool) *Glyph {
 	if base == utf8.RuneError || base == ' ' || text == "" {
 		return empty
 	}
-	f, primary := s.faceFor(base, style, cells)
+	f, primary := s.faceFor(base, style, cells, isEmoji(text))
 	if f == nil {
 		return empty
 	}
