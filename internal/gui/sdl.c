@@ -91,6 +91,11 @@ bool ng_init(void) {
 	// ng draws the preedit text itself, in the grid with its own CJK
 	// rendering; the input method still draws its candidate window.
 	SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+	// Closing the window sends SDL_EVENT_WINDOW_CLOSE_REQUESTED, and SDL
+	// by default adds SDL_EVENT_QUIT for the last window: ng sent
+	// "confirm qall" twice, so the prompt showed twice and Cancel had to
+	// be answered twice. SDL_EVENT_QUIT still comes for signals.
+	SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
 	if (!SDL_Init(SDL_INIT_VIDEO))
 		return false;
 	ng_wake_type = SDL_RegisterEvents(1);
