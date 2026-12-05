@@ -428,6 +428,39 @@ func TestColorEmoji(t *testing.T) {
 	}
 }
 
+// inChild reports whether the test runs in the child process that
+// fontconfig configures with testdata added to the font directories and
+// env set; in the parent it runs the child and returns false. fontconfig
+// reads its configuration and the locale once per process.
+func inChild(t *testing.T, name string, env ...string) bool {
+	t.Helper()
+	if os.Getenv("NG_FONT_CHILD") != "" {
+		return true
+	}
+	dir, err := filepath.Abs("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(t.TempDir(), "fonts.conf")
+	xml := `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>` +
+		`<include ignore_missing="yes">/etc/fonts/fonts.conf</include>` +
+		`<dir>` + dir + `</dir><cachedir>` + t.TempDir() + `</cachedir></fontconfig>`
+	if err := os.WriteFile(conf, []byte(xml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+name+"$", "-test.v")
+	cmd.Env = append(os.Environ(), "NG_FONT_CHILD=1", "FONTCONFIG_FILE="+conf)
+	cmd.Env = append(cmd.Env, env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s", out)
+	}
+	if strings.Contains(string(out), "--- SKIP") {
+		t.Skipf("%s", out)
+	}
+	return false
+}
+
 // A glyph that renders to nothing in its font (a COLRv1 color glyph,
 // which FreeType cannot draw, over an empty outline) must be taken from
 // another font instead of leaving the cell blank. testdata/colrv1.ttf
@@ -435,27 +468,7 @@ func TestColorEmoji(t *testing.T) {
 // its configuration once, so the check runs in a child process that adds
 // testdata to the font directories.
 func TestUndrawableGlyphFallsBack(t *testing.T) {
-	if os.Getenv("NG_COLRV1_CHILD") == "" {
-		dir, err := filepath.Abs("testdata")
-		if err != nil {
-			t.Fatal(err)
-		}
-		conf := filepath.Join(t.TempDir(), "fonts.conf")
-		xml := `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>` +
-			`<include ignore_missing="yes">/etc/fonts/fonts.conf</include>` +
-			`<dir>` + dir + `</dir><cachedir>` + t.TempDir() + `</cachedir></fontconfig>`
-		if err := os.WriteFile(conf, []byte(xml), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command(os.Args[0], "-test.run=^TestUndrawableGlyphFallsBack$", "-test.v")
-		cmd.Env = append(os.Environ(), "NG_COLRV1_CHILD=1", "FONTCONFIG_FILE="+conf)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s", out)
-		}
-		if strings.Contains(string(out), "--- SKIP") {
-			t.Skipf("%s", out)
-		}
+	if !inChild(t, "TestUndrawableGlyphFallsBack") {
 		return
 	}
 	s, err := NewSet("monospace:h12", "NG COLRv1 Test", 96, 0)
@@ -468,5 +481,33 @@ func TestUndrawableGlyphFallsBack(t *testing.T) {
 	}
 	if s.Glyph("A", 0, 2).Empty() {
 		t.Error(`"A" is blank: its COLRv1 glyph was used instead of another font's`)
+	}
+}
+
+// With ambiwidth=single an ambiguous symbol missing from guifont is drawn
+// in one cell. Under a Japanese locale fontconfig prefers Japanese fonts,
+// whose wide ↑ and ▲ were shrunk to fit; the fallback for one cell looks
+// for a narrow glyph instead. Two cells (ambiwidth=double) still take the
+// locale's fonts. Courier 10 Pitch (Type 1) has none of the symbols.
+func TestOneCellFallbackIgnoresLocale(t *testing.T) {
+	if !inChild(t, "TestOneCellFallbackIgnoresLocale", "LANG=ja_JP.UTF-8", "LC_ALL=", "LC_CTYPE=", "FC_LANG=") {
+		return
+	}
+	s, err := NewSet("Courier 10 Pitch:h15", "", 96, 0)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer s.Close()
+	if len(s.Warnings) != 0 {
+		t.Skip(s.Warnings)
+	}
+	for _, r := range []string{"↑", "▲", "○"} {
+		f, _ := s.faceFor([]rune(r)[0], 0, 1)
+		if f == nil {
+			t.Skipf("no font has %s", r)
+		}
+		if g := s.Glyph(r, 0, 1); g.Wide {
+			t.Errorf("%s from %s is a wide glyph shrunk into one cell", r, f.path)
+		}
 	}
 }

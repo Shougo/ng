@@ -79,9 +79,12 @@ static void ng_fill(FcPattern *font, const char *family, ng_match_t *out) {
 }
 
 // ng_match finds a font. family may be NULL. When ch is non-zero only a
-// font that contains ch is accepted (used for fallback lookup).
+// font that contains ch is accepted (used for fallback lookup), skipping
+// the first skip such fonts. latin asks for a font for English instead of
+// the locale's language: under a Japanese locale fontconfig otherwise
+// prefers Japanese fonts, whose symbols are drawn two cells wide.
 static int ng_match(const char *family, int bold, int italic, unsigned int ch,
-                    int skip, ng_match_t *out) {
+                    int skip, int latin, ng_match_t *out) {
 	FcPattern *pat = FcPatternCreate();
 	if (family)
 		FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)family);
@@ -94,6 +97,8 @@ static int ng_match(const char *family, int bold, int italic, unsigned int ch,
 		FcCharSetAddChar(cs, ch);
 		FcPatternAddCharSet(pat, FC_CHARSET, cs);
 	}
+	if (latin)
+		FcPatternAddString(pat, FC_LANG, (const FcChar8 *)"en");
 	FcConfigSubstitute(NULL, pat, FcMatchPattern);
 	FcDefaultSubstitute(pat);
 
@@ -293,6 +298,7 @@ type Set struct {
 type fallKey struct {
 	r     rune
 	style Style
+	cells int
 }
 
 // fcInit initializes fontconfig once. Loading its caches takes a while,
@@ -393,7 +399,7 @@ func (s *Set) facesFor(families []string, style Style, size float64) []*face {
 	var out []*face
 	var errs []string
 	for _, fam := range families {
-		f, err := s.load(fam, style, 0, size)
+		f, err := s.load(fam, style, size)
 		if err != nil {
 			errs = append(errs, err.Error())
 			continue
@@ -429,22 +435,28 @@ func (s *Set) wides(style Style) []*face {
 	return fs
 }
 
-// load opens the font fontconfig picks for family (or, with ch != 0 and an
-// empty family, any font containing ch).
-func (s *Set) load(family string, style Style, ch rune, size float64) (*face, error) {
-	return s.loadNth(family, style, ch, size, 0)
+// load opens the font fontconfig picks for family.
+func (s *Set) load(family string, style Style, size float64) (*face, error) {
+	return s.match(family, style, 0, size, 0, false)
 }
 
-// loadNth is load for the nth font (from 0) that fontconfig finds for
-// character ch.
-func (s *Set) loadNth(family string, style Style, ch rune, size float64, nth int) (*face, error) {
+// fallback opens the nth font (from 0) that fontconfig finds for
+// character ch, drawn in cells cells. A one-cell character is looked up
+// as for English text (see ng_match): with ambiwidth=single, an ambiguous
+// symbol such as ↑ or ▲ is then drawn in a narrow glyph, not shrunk from
+// a Japanese font's wide one.
+func (s *Set) fallback(style Style, ch rune, cells int, size float64, nth int) (*face, error) {
+	return s.match("", style, ch, size, nth, cells == 1)
+}
+
+func (s *Set) match(family string, style Style, ch rune, size float64, nth int, latin bool) (*face, error) {
 	var cfam *C.char
 	if family != "" {
 		cfam = C.CString(family)
 		defer C.free(unsafe.Pointer(cfam))
 	}
 	var m C.ng_match_t
-	if C.ng_match(cfam, cbool(style&Bold != 0), cbool(style&Italic != 0), C.uint(ch), C.int(nth), &m) == 0 {
+	if C.ng_match(cfam, cbool(style&Bold != 0), cbool(style&Italic != 0), C.uint(ch), C.int(nth), cbool(latin), &m) == 0 {
 		return nil, fmt.Errorf("font: no match for %q", family)
 	}
 	path := C.GoString(m.path)
@@ -604,7 +616,7 @@ func (s *Set) faceFor(r rune, style Style, cells int) (f *face, primary bool) {
 			return p, i == 0
 		}
 	}
-	k := fallKey{r, style}
+	k := fallKey{r, style, cells}
 	if fb, ok := s.fall[k]; ok {
 		return fb, false
 	}
@@ -612,7 +624,7 @@ func (s *Set) faceFor(r rune, style Style, cells int) (f *face, primary bool) {
 	// draw r (a COLRv1 emoji font). nil if none can.
 	var fb *face
 	for nth := range maxFallbacks {
-		g, err := s.loadNth("", style, r, s.size, nth)
+		g, err := s.fallback(style, r, cells, s.size, nth)
 		if err != nil {
 			break
 		}
