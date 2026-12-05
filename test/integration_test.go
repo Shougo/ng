@@ -11,12 +11,15 @@ package test
 import (
 	"bytes"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Shougo/ng/internal/font"
+	"github.com/Shougo/ng/internal/msgpack"
 	"github.com/Shougo/ng/internal/nvim"
 	"github.com/Shougo/ng/internal/paint"
 	"github.com/Shougo/ng/internal/screen"
@@ -399,7 +402,7 @@ func TestCopy(t *testing.T) {
 	h.input(":echo 'あ'")
 	copied("echo 'あ'")
 	h.input("<C-\\><C-n>") // not <C-c>: it would drop the keys after it
-	h.input("ggwve") // sent right before the copy, as when typed fast
+	h.input("ggwve")       // sent right before the copy, as when typed fast
 	copied("two")
 	h.input("<Esc>ggVj")
 	copied("one two\nthree\n")
@@ -408,4 +411,56 @@ func TestCopy(t *testing.T) {
 	}
 	h.input("<Esc>i")
 	copied("") // Insert mode
+}
+
+// A server keeps the size of a UI that went away (ng killed); attaching
+// with no size given (ng --server) comes back at that size, not 80x24.
+func TestAttachAtServerSize(t *testing.T) {
+	bin := os.Getenv("NG_TEST_NVIM")
+	if bin == "" {
+		bin = "nvim"
+	}
+	sock := filepath.Join(t.TempDir(), "s")
+	cmd := exec.Command(bin, "--clean", "-n", "-i", "NONE", "--headless", "--listen", sock)
+	if err := cmd.Start(); err != nil {
+		t.Skipf("cannot start nvim: %v", err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	connect := func() *nvim.Nvim {
+		t.Helper()
+		for range 100 {
+			if n, err := nvim.Connect(sock, func(string, []any) {}, nil); err == nil {
+				go n.Serve()
+				return n
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("the server did not start")
+		return nil
+	}
+	first := connect()
+	if err := first.Prepare(nvim.Bootstrap, 100, 36, nil); err != nil {
+		t.Fatal(err)
+	}
+	first.Close() // as when ng is killed
+	time.Sleep(200 * time.Millisecond)
+	again := connect()
+	defer again.Close()
+	if err := again.Prepare(nvim.Bootstrap, 0, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	v, err := again.Call("nvim_list_uis")
+	if err != nil {
+		t.Fatal(err)
+	}
+	uis, _ := v.([]any)
+	if len(uis) != 1 {
+		t.Fatalf("UIs: %v", v)
+	}
+	ui := uis[0].(map[string]any)
+	w, _ := msgpack.ToInt(ui["width"])
+	h, _ := msgpack.ToInt(ui["height"])
+	if w != 100 || h != 36 {
+		t.Errorf("attached at %dx%d, want 100x36", w, h)
+	}
 }

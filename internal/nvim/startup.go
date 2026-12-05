@@ -17,6 +17,10 @@ import (
 // drawing and sending keys meanwhile. nvim_get_mode is answered even while
 // Neovim waits, so onBlocked (if not nil) is called first in that case and
 // the GUI can tell the user what is going on.
+//
+// With cols or rows 0 the UI attaches at Neovim's own 'columns' and
+// 'lines': a server keeps the size of a UI that went away, so ng
+// reattaching after a crash comes back at the same size.
 func (n *Nvim) Prepare(bootstrap string, cols, rows int, onBlocked func()) error {
 	if blocked, err := n.Blocking(); err != nil {
 		return err
@@ -32,7 +36,31 @@ func (n *Nvim) Prepare(bootstrap string, cols, rows int, onBlocked func()) error
 			return err
 		}
 	}
+	if cols <= 0 || rows <= 0 {
+		var err error
+		if cols, rows, err = n.Size(); err != nil {
+			return err
+		}
+	}
 	return n.Attach(cols, rows)
+}
+
+// Size returns Neovim's 'columns' and 'lines'.
+func (n *Nvim) Size() (cols, rows int, err error) {
+	v, err := n.ExecLua("return { vim.o.columns, vim.o.lines }")
+	if err != nil {
+		return 0, 0, err
+	}
+	a, _ := v.([]any)
+	if len(a) != 2 {
+		return 0, 0, fmt.Errorf("nvim: size %#v", v)
+	}
+	c, err1 := msgpack.ToInt(a[0])
+	r, err2 := msgpack.ToInt(a[1])
+	if err1 != nil || err2 != nil || c < 1 || r < 1 {
+		return 0, 0, fmt.Errorf("nvim: size %#v", v)
+	}
+	return int(c), int(r), nil
 }
 
 // ChannelID returns the id of ng's own channel in Neovim (for rpcnotify

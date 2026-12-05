@@ -16,8 +16,8 @@ func TestParse(t *testing.T) {
 		{[]string{"--nvim", "/opt/nvim", "--geometry", "120x40", "--", "-u", "NONE"},
 			Config{Nvim: "/opt/nvim", Cols: 120, Rows: 40, NvimArgs: []string{"-u", "NONE"}}},
 		{[]string{"--server", "/run/user/1000/ng.1.a.sock"},
-			Config{Nvim: "nvim", Server: "/run/user/1000/ng.1.a.sock", Cols: 80, Rows: 24, NvimArgs: []string{}}},
-		{[]string{"--server"}, Config{Nvim: "nvim", Server: AutoServer, Cols: 80, Rows: 24, NvimArgs: []string{}}},
+			Config{Nvim: "nvim", Server: "/run/user/1000/ng.1.a.sock", ServerSize: true, Cols: 80, Rows: 24, NvimArgs: []string{}}},
+		{[]string{"--server"}, Config{Nvim: "nvim", Server: AutoServer, ServerSize: true, Cols: 80, Rows: 24, NvimArgs: []string{}}},
 		{[]string{"--server", "--geometry", "100x30"},
 			Config{Nvim: "nvim", Server: AutoServer, Cols: 100, Rows: 30, NvimArgs: []string{}}},
 		{[]string{"--trace", "/tmp/t.log", "x.txt"},
@@ -27,9 +27,9 @@ func TestParse(t *testing.T) {
 		{[]string{"-f", "a.txt"},
 			Config{Nvim: "nvim", NoFork: true, Cols: 80, Rows: 24, NvimArgs: []string{"a.txt"}}},
 		{[]string{"--nofork", "--server"},
-			Config{Nvim: "nvim", NoFork: true, Server: AutoServer, Cols: 80, Rows: 24, NvimArgs: []string{}}},
+			Config{Nvim: "nvim", NoFork: true, Server: AutoServer, ServerSize: true, Cols: 80, Rows: 24, NvimArgs: []string{}}},
 		{[]string{"-server=localhost:6666"},
-			Config{Nvim: "nvim", Server: "localhost:6666", Cols: 80, Rows: 24, NvimArgs: []string{}}},
+			Config{Nvim: "nvim", Server: "localhost:6666", ServerSize: true, Cols: 80, Rows: 24, NvimArgs: []string{}}},
 	}
 	for _, c := range cases {
 		got, err := Parse(c.args, io.Discard)

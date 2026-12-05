@@ -37,6 +37,10 @@ const bootstrap = nvim.Bootstrap
 // Options configure Run.
 type Options struct {
 	Cols, Rows int
+	// ServerSize attaches with the server's 'columns' and 'lines' instead
+	// of Cols and Rows (a running server, which keeps its size when its
+	// UI went away).
+	ServerSize bool
 	Trace      io.Writer // receives a log of redraws and frames, or nil
 	Start      time.Time // when the process started (for startup timing)
 	OnShown    func()    // called once the window is first shown, or nil
@@ -208,7 +212,11 @@ func (a *App) Run(connect Connector, opt Options) error {
 	// (busy creating the window): an embedded Neovim reads the user's
 	// config only after a UI has attached, so attaching early lets the
 	// config run while SDL initializes.
-	a.session(connect, opt.Cols, opt.Rows, func() { a.post(a.showWaiting) }, nil)
+	cols, rows := opt.Cols, opt.Rows
+	if opt.ServerSize {
+		cols, rows = 0, 0 // see nvim.Prepare
+	}
+	a.session(connect, cols, rows, func() { a.post(a.showWaiting) }, nil)
 	go font.Warmup()
 
 	if !C.ng_init() {

@@ -19,6 +19,10 @@ type Config struct {
 	Server     string // "", an address, or AutoServer
 	Listen     string // address for the Neovim ng starts, or "" for a new socket
 	Cols, Rows int
+	// ServerSize: attach to the --server with its own 'columns' and
+	// 'lines' (no --geometry given), so that ng comes back at the size
+	// the server had.
+	ServerSize bool
 	Version    bool
 	Trace      string // file for --trace, or ""
 	NoFork     bool   // -f, --nofork: stay in the foreground
@@ -41,7 +45,8 @@ func Parse(args []string, out io.Writer) (*Config, error) {
 	fs.StringVar(&c.Listen, "listen", "",
 		"start Neovim listening on `ADDRESS` (socket path or host:port) instead of a\n"+
 			"new socket, so that scripts can reach it (nvim --server ADDRESS --remote ...)")
-	geometry := fs.String("geometry", "80x24", "initial grid size as COLSxROWS")
+	geometry := fs.String("geometry", "80x24", "initial grid size as COLSxROWS\n"+
+		"(with --server, the server's 'columns' and 'lines' by default)")
 	fs.BoolVar(&c.Version, "version", false, "print the version and exit")
 	fs.BoolVar(&c.NoFork, "f", false, "stay in the foreground instead of giving the terminal back (like gvim -f);\n"+
 		"use it when a program waits for the editor, such as git's core.editor")
@@ -57,6 +62,12 @@ func Parse(args []string, out io.Writer) (*Config, error) {
 	if _, err := fmt.Sscanf(*geometry, "%dx%d", &c.Cols, &c.Rows); err != nil || c.Cols < 1 || c.Rows < 1 {
 		return nil, fmt.Errorf("invalid --geometry %q (want COLSxROWS)", *geometry)
 	}
+	c.ServerSize = c.Server != ""
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "geometry" {
+			c.ServerSize = false
+		}
+	})
 	c.NvimArgs = fs.Args()
 	if c.Server != "" && len(c.NvimArgs) > 0 {
 		return nil, errors.New("nvim arguments cannot be used with --server")

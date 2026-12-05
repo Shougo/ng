@@ -58,7 +58,8 @@ func run() int {
 		cfg.Server = addr
 	}
 
-	opts := gui.Options{Cols: cfg.Cols, Rows: cfg.Rows, Start: start, OnShown: detach.Ready}
+	opts := gui.Options{Cols: cfg.Cols, Rows: cfg.Rows, ServerSize: cfg.ServerSize,
+		Start: start, OnShown: detach.Ready}
 	if cfg.Trace != "" {
 		f, err := os.Create(cfg.Trace)
 		if err != nil {
