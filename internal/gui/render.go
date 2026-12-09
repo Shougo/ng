@@ -88,8 +88,13 @@ func (a *App) paintDirty() {
 	}
 	rows := a.scr.TakeDirty()
 	C.SDL_SetRenderTarget(a.ren, a.screenTex)
-	if full || len(rows) == a.scr.Height {
+	padding := full || len(rows) == a.scr.Height
+	if padding {
 		paint.Padding(a, a.scr, a.fonts, a.pixW, a.pixH)
+	}
+	if a.trace != nil && len(rows) > 0 {
+		a.tracef(time.Now(), "paint   full=%v rows=%d padding=%v grid=%dx%d pix=%dx%d texture=%dx%d",
+			full, len(rows), padding, a.scr.Width, a.scr.Height, a.pixW, a.pixH, a.texW, a.texH)
 	}
 	for _, r := range rows {
 		paint.Row(a, a.scr, a.fonts, r)
