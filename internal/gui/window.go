@@ -110,6 +110,22 @@ func (a *App) settle() {
 	a.paintDirty()
 }
 
+// refreshAfterResize repaints the whole window again a few frames after
+// it is shown or its size changes. On ntw (Wayland, OpenGL), whose first
+// configure gives the window its tab size, the frames presented within
+// about 10 ms of that missed their lower part (read back before
+// SDL_RenderPresent: background at the top, black at the bottom), and
+// stayed so until settle() repainted 300 ms later; a full repaint 16 ms
+// after the size change came out right. ng had painted the screen texture
+// completely each time, so the lag is below ng (SDL or EGL); where exactly
+// is not known. Repainting at 16, 33 and 50 ms covers both two more
+// frames and that time; it costs three repaints per size change.
+func (a *App) refreshAfterResize() {
+	now := time.Now()
+	a.refreshAt = append(a.refreshAt[:0], now.Add(16*time.Millisecond),
+		now.Add(33*time.Millisecond), now.Add(50*time.Millisecond))
+}
+
 // show makes the window visible the first time: with the fonts from the
 // config, sized for the grid Neovim uses.
 func (a *App) show() {
@@ -135,6 +151,7 @@ func (a *App) show() {
 	// (the window got exactly that size), so that a later resize by the
 	// user is not mistaken for the answer to it.
 	a.settleAt = time.Now().Add(settleDelay)
+	a.refreshAfterResize()
 	a.mark("window shown")
 	if a.onShown != nil {
 		a.onShown()

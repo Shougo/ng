@@ -77,6 +77,7 @@ type App struct {
 	vars       map[string]any // g:ng_* variables
 	imeArea    [5]int         // last area sent to SDL_SetTextInputArea
 	settleAt   time.Time      // when to fit the grid to the window, if set
+	refreshAt  []time.Time    // when to repaint again after a size change; see refreshAfterResize
 	reqW, reqH int            // window size last asked for, in pixels (0: none)
 	wmSized    bool           // the window manager overrides ng's window sizes
 	fitSentAt  time.Time      // when keepGridFitted last asked Neovim to resize
@@ -405,6 +406,15 @@ func (a *App) timers() {
 		a.settle()
 		a.present()
 	}
+	if len(a.refreshAt) > 0 && !time.Now().Before(a.refreshAt[0]) {
+		for len(a.refreshAt) > 0 && !time.Now().Before(a.refreshAt[0]) {
+			a.refreshAt = a.refreshAt[1:]
+		}
+		a.tracef(time.Now(), "refresh after resize")
+		a.scr.MarkAllDirty()
+		a.paintDirty()
+		a.present()
+	}
 }
 
 // wait waits for the next event into ev, or until the next timer is due
@@ -414,8 +424,12 @@ func (a *App) wait(ev *C.SDL_Event) (got bool, err error) {
 	case !a.shown:
 		// Wake up regularly while hidden, for the timeout in timers.
 		return C.ng_wait_timeout(ev, 50) != 0, nil
-	case !a.settleAt.IsZero():
-		ms := max(1, int(time.Until(a.settleAt)/time.Millisecond)+1)
+	case len(a.refreshAt) > 0 || !a.settleAt.IsZero():
+		next := a.settleAt
+		if len(a.refreshAt) > 0 && (next.IsZero() || a.refreshAt[0].Before(next)) {
+			next = a.refreshAt[0]
+		}
+		ms := max(1, int(time.Until(next)/time.Millisecond)+1)
 		return C.ng_wait_timeout(ev, C.int(ms)) != 0, nil
 	case a.scr.Busy && !a.busySince.IsZero() && !a.busyHidesCursor(time.Now()):
 		// Busy, cursor still shown: wake up when it is to be hidden.

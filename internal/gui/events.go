@@ -76,6 +76,7 @@ func (a *App) windowChanged(e event) {
 			a.settleAt = time.Now().Add(settleDelay)
 		}
 		a.paintDirty()
+		a.refreshAfterResize()
 	case C.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
 		if err := a.loadOptionFonts(); err == nil {
 			a.updatePixelSize(false)
