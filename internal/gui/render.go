@@ -127,8 +127,14 @@ func (a *App) present() {
 				msf(l.Total()), l.Key, msf(l.Queue), msf(l.Nvim), msf(l.Frame))
 		}
 		m := a.scr.CurrentMode()
-		a.tracef(time.Now(), "present cursor=(%d,%d) mode=%s busy=%v",
-			a.scr.CursorRow, a.scr.CursorCol, m.Name, a.scr.Busy)
+		// The sizes that must agree for the frame to fill the window: the
+		// renderer's output, the window's pixels and the screen texture.
+		var ow, oh, ww, wh C.int
+		C.SDL_GetCurrentRenderOutputSize(a.ren, &ow, &oh)
+		C.SDL_GetWindowSizeInPixels(a.win, &ww, &wh)
+		a.tracef(time.Now(), "present cursor=(%d,%d) mode=%s busy=%v output=%dx%d window=%dx%d pix=%dx%d texture=%dx%d grid=%dx%d",
+			a.scr.CursorRow, a.scr.CursorCol, m.Name, a.scr.Busy,
+			ow, oh, ww, wh, a.pixW, a.pixH, a.texW, a.texH, a.scr.Width, a.scr.Height)
 	}
 }
 
