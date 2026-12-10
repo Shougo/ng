@@ -35,12 +35,14 @@ type event struct {
 	scan   int     // scancode of a key event
 	stamp  float64 // SDL event timestamp in ms
 	text   string
-	x, y   float32
+	x, y   float32 // pointer position, in window coordinates
 	button int
 	state  uint32
 	drop   string
 	// SDL_EVENT_TEXT_EDITING
 	editStart, editLength int
+	// SDL_EVENT_MOUSE_WHEEL: whole steps, positive up and right
+	wheelX, wheelY int
 }
 
 func flatten(e *C.SDL_Event) event {
@@ -60,6 +62,8 @@ func flatten(e *C.SDL_Event) event {
 		editLength: int(o.edit_length),
 		x:          float32(o.x),
 		y:          float32(o.y),
+		wheelX:     int(o.wheel_x),
+		wheelY:     int(o.wheel_y),
 		button:     int(o.button),
 		state:      uint32(o.state),
 	}

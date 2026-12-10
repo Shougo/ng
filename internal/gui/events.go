@@ -323,18 +323,22 @@ func (a *App) mouse(e event) {
 			a.nv.InputMouse(a.mouseButton, "drag", mod, row, col)
 		}
 	case C.SDL_EVENT_MOUSE_WHEEL:
-		row, col := a.mouseRow, a.mouseCol
-		switch {
-		case e.y > 0:
-			a.nv.InputMouse("wheel", "up", mod, row, col)
-		case e.y < 0:
-			a.nv.InputMouse("wheel", "down", mod, row, col)
-		}
-		switch {
-		case e.x > 0:
-			a.nv.InputMouse("wheel", "right", mod, row, col)
-		case e.x < 0:
-			a.nv.InputMouse("wheel", "left", mod, row, col)
-		}
+		row, col := a.cellAt(e.x, e.y)
+		a.wheel(e.wheelY, false, mod, row, col)
+		a.wheel(e.wheelX, true, mod, row, col)
+	}
+}
+
+// wheel sends ticks whole wheel steps along one axis, one event each.
+func (a *App) wheel(ticks int, horizontal bool, mod string, row, col int) {
+	action, n := input.WheelSteps(ticks, horizontal)
+	if n == 0 {
+		return
+	}
+	if a.trace != nil {
+		a.tracef(time.Now(), "wheel   %s x%d at %d,%d", action, n, row, col)
+	}
+	for range n {
+		a.nv.InputMouse("wheel", action, mod, row, col)
 	}
 }

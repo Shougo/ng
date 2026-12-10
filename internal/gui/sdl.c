@@ -41,11 +41,15 @@ void ng_flatten(const SDL_Event *e, ng_event *o) {
 		o->state = e->motion.state;
 		break;
 	case SDL_EVENT_MOUSE_WHEEL:
-		o->x = e->wheel.x;
-		o->y = e->wheel.y;
+		o->x = e->wheel.mouse_x;
+		o->y = e->wheel.mouse_y;
+		// A touchpad or a high-resolution wheel scrolls by fractions of
+		// a step; integer_x/y add them up into whole steps.
+		o->wheel_x = e->wheel.integer_x;
+		o->wheel_y = e->wheel.integer_y;
 		if (e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
-			o->x = -o->x;
-			o->y = -o->y;
+			o->wheel_x = -o->wheel_x;
+			o->wheel_y = -o->wheel_y;
 		}
 		break;
 	}
