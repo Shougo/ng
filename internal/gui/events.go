@@ -324,8 +324,8 @@ func (a *App) mouse(e event) {
 		a.mouseRow, a.mouseCol = a.cellAt(e.x, e.y)
 	case C.SDL_EVENT_MOUSE_WHEEL:
 		row, col := a.cellAt(e.x, e.y)
-		a.wheel(e.wheelY, false, mod, row, col)
-		a.wheel(e.wheelX, true, mod, row, col)
+		a.wheel(a.wheelY.Add(float64(e.wheelY)), false, mod, row, col)
+		a.wheel(a.wheelX.Add(float64(e.wheelX)), true, mod, row, col)
 	}
 }
 

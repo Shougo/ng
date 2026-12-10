@@ -41,8 +41,8 @@ type event struct {
 	drop   string
 	// SDL_EVENT_TEXT_EDITING
 	editStart, editLength int
-	// SDL_EVENT_MOUSE_WHEEL: whole steps, positive up and right
-	wheelX, wheelY int
+	// SDL_EVENT_MOUSE_WHEEL: steps, maybe fractions, positive up and right
+	wheelX, wheelY float32
 }
 
 func flatten(e *C.SDL_Event) event {
@@ -62,8 +62,8 @@ func flatten(e *C.SDL_Event) event {
 		editLength: int(o.edit_length),
 		x:          float32(o.x),
 		y:          float32(o.y),
-		wheelX:     int(o.wheel_x),
-		wheelY:     int(o.wheel_y),
+		wheelX:     float32(o.wheel_x),
+		wheelY:     float32(o.wheel_y),
 		button:     int(o.button),
 		state:      uint32(o.state),
 	}

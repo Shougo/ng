@@ -5,6 +5,25 @@ import (
 	"time"
 )
 
+func TestWheelAdd(t *testing.T) {
+	var w Wheel
+	for i, c := range []struct {
+		delta float64
+		want  int
+	}{
+		{1, 1},
+		{-1, -1},
+		{2, 2},
+		{0.25, 0}, {0.25, 0}, {0.25, 0}, {0.25, 1},
+		{0.5, 0}, {-1, 0}, {-0.25, 0}, {-0.75, -1}, // 0.5 -0.5 -0.75 -1.5
+		{1.5, 1}, {0.5, 0}, {0.5, 1}, // -0.5 + 1.5 = 1, then 0.5, 1
+	} {
+		if got := w.Add(c.delta); got != c.want {
+			t.Errorf("%d: Add(%v) = %d, want %d", i, c.delta, got, c.want)
+		}
+	}
+}
+
 func TestWheelSteps(t *testing.T) {
 	for _, c := range []struct {
 		ticks      int

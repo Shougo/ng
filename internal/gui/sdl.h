@@ -17,7 +17,7 @@ typedef struct {
 	int edit_start;  // SDL_EVENT_TEXT_EDITING: cursor, in characters
 	int edit_length; // SDL_EVENT_TEXT_EDITING: selected characters
 	float x, y; // pointer position, in window coordinates
-	int wheel_x, wheel_y; // SDL_EVENT_MOUSE_WHEEL: whole steps, flipping undone
+	float wheel_x, wheel_y; // SDL_EVENT_MOUSE_WHEEL: steps, flipping undone
 	int button;
 	Uint32 state;
 } ng_event;

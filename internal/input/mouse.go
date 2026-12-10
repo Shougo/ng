@@ -2,6 +2,22 @@ package input
 
 import "time"
 
+// Wheel adds up the fractions of a step that a touchpad or a
+// high-resolution wheel scrolls by, as SDL 3.2.12 does for integer_x and
+// integer_y (SDL_mouse.c SDL_SendMouseWheel).
+type Wheel struct {
+	rest float64
+}
+
+// Add adds delta steps and returns the whole steps to send, keeping the
+// fraction left over for the next call.
+func (w *Wheel) Add(delta float64) int {
+	w.rest += delta
+	n := int(w.rest) // towards zero, like SDL_modff
+	w.rest -= float64(n)
+	return n
+}
+
 // WheelSteps returns the nvim_input_mouse wheel action and how many times
 // to send it for ticks whole wheel steps along one axis: up (or right
 // when horizontal) for positive ticks.

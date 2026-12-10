@@ -43,10 +43,11 @@ void ng_flatten(const SDL_Event *e, ng_event *o) {
 	case SDL_EVENT_MOUSE_WHEEL:
 		o->x = e->wheel.mouse_x;
 		o->y = e->wheel.mouse_y;
-		// A touchpad or a high-resolution wheel scrolls by fractions of
-		// a step; integer_x/y add them up into whole steps.
-		o->wheel_x = e->wheel.integer_x;
-		o->wheel_y = e->wheel.integer_y;
+		// Fractions of a step from a touchpad or a high-resolution
+		// wheel. Not integer_x/y: they are new in SDL 3.2.12, newer
+		// than the SDL of Debian 13.
+		o->wheel_x = e->wheel.x;
+		o->wheel_y = e->wheel.y;
 		if (e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
 			o->wheel_x = -o->wheel_x;
 			o->wheel_y = -o->wheel_y;

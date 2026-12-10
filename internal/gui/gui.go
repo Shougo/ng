@@ -22,6 +22,7 @@ import (
 	"github.com/Shougo/ng/internal/atlas"
 	"github.com/Shougo/ng/internal/font"
 	"github.com/Shougo/ng/internal/frame"
+	"github.com/Shougo/ng/internal/input"
 	"github.com/Shougo/ng/internal/latency"
 	"github.com/Shougo/ng/internal/msgpack"
 	"github.com/Shougo/ng/internal/nvim"
@@ -96,6 +97,8 @@ type App struct {
 	mouseButton  string
 	mouseRow     int
 	mouseCol     int
+	wheelX       input.Wheel // fractions of a wheel step not sent yet
+	wheelY       input.Wheel
 	dragX, dragY float32   // where the pointer of a drag last was, window coordinates
 	dragAt       time.Time // when to send the drag again (zero: not outside the grid)
 	dragShift    bool      // the next repeated drag is one column over; see repeatDrag
