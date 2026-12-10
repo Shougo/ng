@@ -20,6 +20,7 @@ import (
 	"unsafe"
 
 	"github.com/Shougo/ng/internal/atlas"
+	"github.com/Shougo/ng/internal/drirc"
 	"github.com/Shougo/ng/internal/font"
 	"github.com/Shougo/ng/internal/frame"
 	"github.com/Shougo/ng/internal/input"
@@ -212,6 +213,8 @@ func (a *App) markClosed() {
 func (a *App) Run(connect Connector, opt Options) error {
 	a.trace, a.traceStart = opt.Trace, opt.Start
 	a.onShown = opt.OnShown
+	// Before Neovim starts and any C code runs (see drirc.Skip).
+	drirc.Skip()
 	if a.traceStart.IsZero() {
 		a.traceStart = time.Now()
 	}

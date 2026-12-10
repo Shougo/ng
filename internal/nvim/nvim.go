@@ -29,6 +29,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Shougo/ng/internal/drirc"
 	"github.com/Shougo/ng/internal/rpc"
 )
 
@@ -81,6 +82,7 @@ func Start(nvimPath, addr string, args []string, onNotify rpc.NotificationHandle
 	// too, for servers ng did not start.)
 	cmdArgs := append([]string{"--embed", "--listen", addr, "--cmd", "let g:ng = 1"}, args...)
 	cmd := exec.Command(nvimPath, cmdArgs...)
+	cmd.Env = drirc.Environ()
 	// stdin is --embed's RPC channel, unused by ng. Neovim inherits the
 	// write end too (as fd 3), so the channel never sees EOF and Neovim
 	// does not exit when ng goes away.
