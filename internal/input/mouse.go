@@ -36,9 +36,11 @@ func WheelSteps(ticks int, horizontal bool) (action string, n int) {
 }
 
 // DragRow maps the y of a dragging pointer, in pixels from the top of the
-// grid, to the row to send, as GVim does (gui.c gui_send_mouse_event):
-// above the grid is row -1, which makes Neovim scroll up a line; below it
-// is the last row, below every window, which makes Neovim scroll down.
+// grid, to the row to send: above the grid is row -1, which makes Neovim
+// scroll up a line, as in GVim (gui.c gui_send_mouse_event); below it is
+// row rows, one past the grid, which makes Neovim scroll down. Not the
+// last row, as in GVim: with 'cmdheight' 0 and 'laststatus' 0 that is a
+// line of the window, where a drag does not scroll.
 // offshoot is how many pixels the pointer is above or below the grid, 0
 // when it is on the grid.
 func DragRow(y float64, cellH, rows int) (row int, offshoot float64) {
@@ -47,7 +49,7 @@ func DragRow(y float64, cellH, rows int) (row int, offshoot float64) {
 	case y < 0:
 		return -1, -y
 	case y >= bottom:
-		return rows - 1, y - bottom + 1
+		return rows, y - bottom + 1
 	}
 	return int(y) / cellH, 0
 }

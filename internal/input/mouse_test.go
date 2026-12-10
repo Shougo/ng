@@ -60,8 +60,8 @@ func TestDragRow(t *testing.T) {
 		{199.5, 9, 0},
 		{-0.5, -1, 0.5},
 		{-30, -1, 30},
-		{200, 9, 1},
-		{260, 9, 61},
+		{200, 10, 1},
+		{260, 10, 61},
 	} {
 		row, off := DragRow(c.y, cellH, rows)
 		if row != c.row || off != c.offshoot {

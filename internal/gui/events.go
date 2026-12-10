@@ -331,8 +331,8 @@ func (a *App) mouse(e event) {
 
 // dragCell is the cell to send for a drag with the pointer at x, y, and
 // how many pixels (window coordinates) it is above or below the grid. A
-// pointer above the grid is on row -1, which makes Neovim scroll up; see
-// input.DragRow.
+// pointer above the grid is on row -1 and one below it on the row past it,
+// which make Neovim scroll; see input.DragRow.
 func (a *App) dragCell(x, y float32) (row, col int, offshoot float64) {
 	d := float64(C.ng_pixel_density(a.win))
 	row, off := input.DragRow(float64(y)*d, a.fonts.CellH, a.scr.Height)

@@ -9,8 +9,8 @@ import (
 
 // What ng relies on when a drag is held above or below the grid (gui
 // repeatDrag, input.DragRow): a drag to row -1 scrolls up a line, a drag
-// to the last row scrolls down, and a drag to the cell of the previous
-// one does nothing, so the repeats alternate between two columns.
+// to the row past the grid scrolls down, and a drag to the cell of the
+// previous one does nothing, so the repeats alternate between two columns.
 func TestDragOutsideGridScrolls(t *testing.T) {
 	h := start(t, 40, 10, false)
 	lines := make([]string, 200)
@@ -59,13 +59,25 @@ func TestDragOutsideGridScrolls(t *testing.T) {
 		t.Errorf("drags alternating columns: topline %d, want %d", got, top-3)
 	}
 
+	// With 'cmdheight' 0 and 'laststatus' 0 the last row is in the
+	// window, so only the row past the grid scrolls down.
+	if err := h.nv.Command("set cmdheight=0 laststatus=0"); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	drag(9, 2)
 	top = topline()
-	drag(9, 2) // the command line, below the window
-	if got := topline(); got <= top {
-		t.Errorf("drag below the window: topline %d, want more than %d", got, top)
+	drag(9, 3)
+	if got := topline(); got != top {
+		t.Errorf("drag to the last row, in the window: topline %d, want %d", got, top)
+	}
+	drag(10, 2)
+	drag(10, 3)
+	if got := topline(); got != top+2 {
+		t.Errorf("drags below the grid: topline %d, want %d", got, top+2)
 	}
 	if m, _ := h.nv.Call("nvim_get_mode"); m.(map[string]any)["mode"] != "v" {
 		t.Errorf("mode %v, want v", m)
 	}
-	h.nv.InputMouse("left", "release", "", 9, 2)
+	h.nv.InputMouse("left", "release", "", 10, 3)
 }
