@@ -359,7 +359,7 @@ func (a *App) drag(x, y float32, mod string) {
 }
 
 // repeatDrag sends the drag again while the pointer stays above or below
-// the grid, sooner the farther away it is, like GVim. Neovim ignores a
+// the grid, sooner the farther away it is (input.DragRepeatDelay). Neovim ignores a
 // drag to the cell of the previous one, so every other one is a column
 // over, as GVim does (gui_gtk_x11.c motion_repeat_timer_cb).
 func (a *App) repeatDrag() {

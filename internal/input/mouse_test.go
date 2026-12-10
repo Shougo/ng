@@ -75,10 +75,11 @@ func TestDragRepeatDelay(t *testing.T) {
 		offshoot float64
 		want     time.Duration
 	}{
-		{0.5, 135 * time.Millisecond},
-		{1, 133 * time.Millisecond},
-		{64, 69 * time.Millisecond},
-		{127, 5 * time.Millisecond},
+		{0.5, 50 * time.Millisecond},
+		{1, 49 * time.Millisecond},
+		{32, 27 * time.Millisecond},
+		{63, 5 * time.Millisecond},
+		{64, 5 * time.Millisecond},
 		{500, 5 * time.Millisecond},
 	} {
 		if got := DragRepeatDelay(c.offshoot); got != c.want {

@@ -56,12 +56,14 @@ func DragRow(y float64, cellH, rows int) (row int, offshoot float64) {
 
 // DragRepeatDelay is how long to wait before sending a drag again while
 // the pointer stays offshoot pixels outside the grid, so that holding it
-// there keeps scrolling: 135ms at the edge, falling linearly to 5ms at 127
-// pixels away, as in GVim (gui_gtk_x11.c motion_notify_event).
+// there keeps scrolling: 50ms at the edge (20 lines a second above the
+// grid), falling linearly to 5ms at 64 pixels away. GVim falls from 135ms
+// to 5ms at 127 pixels (gui_gtk_x11.c motion_notify_event), which the user
+// found slow.
 func DragRepeatDelay(offshoot float64) time.Duration {
-	if offshoot > 127 {
+	if offshoot >= 64 {
 		return 5 * time.Millisecond
 	}
-	ms := 130*(127-int(offshoot))/127 + 5
+	ms := 45*(64-int(offshoot))/64 + 5
 	return time.Duration(ms) * time.Millisecond
 }
