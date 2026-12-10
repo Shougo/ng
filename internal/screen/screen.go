@@ -288,6 +288,12 @@ func (s *Screen) OptionInt(name string) int {
 	return int(n)
 }
 
+// OptionBool returns a boolean UI option, false until Neovim sends it.
+func (s *Screen) OptionBool(name string) bool {
+	b, _ := s.Options[name].(bool)
+	return b
+}
+
 // HandleRedraw applies the params of a "redraw" notification. It reports
 // whether the batch contained a flush, which is the only point where the
 // screen is consistent and may be drawn.

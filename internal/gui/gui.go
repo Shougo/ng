@@ -95,6 +95,7 @@ type App struct {
 	gridRows     int
 	suppressText bool
 	mouseButton  string
+	mouseHidden  bool // the pointer is hidden while typing ('mousehide')
 	mouseRow     int
 	mouseCol     int
 	wheelX       input.Wheel // fractions of a wheel step not sent yet
@@ -624,6 +625,9 @@ func (a *App) applyUIChanges() {
 			// Like GVim: keep 'lines' and 'columns' and resize the window.
 			a.resizeWindowToGrid(a.scr.Width, a.scr.Height)
 		}
+	}
+	if slices.Contains(changed, "mousehide") && !a.scr.OptionBool("mousehide") {
+		a.showMouse()
 	}
 	if a.scr.TakeColorsChanged() {
 		a.scr.MarkAllDirty()

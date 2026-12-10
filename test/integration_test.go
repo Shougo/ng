@@ -250,6 +250,10 @@ func TestModesAndOptions(t *testing.T) {
 	h.waitFor("guifont option", func(s *screen.Screen) bool {
 		return s.OptionString("guifont") == "Courier 10 Pitch:h12"
 	})
+	// 'mousehide' is on by default and reaches the UI.
+	h.waitFor("mousehide on", func(s *screen.Screen) bool { return s.OptionBool("mousehide") })
+	h.input(":set nomousehide<CR>")
+	h.waitFor("mousehide off", func(s *screen.Screen) bool { return !s.OptionBool("mousehide") })
 }
 
 func TestResize(t *testing.T) {

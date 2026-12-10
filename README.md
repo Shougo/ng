@@ -319,6 +319,9 @@ set linespace=2
 " Window size in cells, as in GVim (also at any time with :set)
 set lines=40 columns=120
 
+" The mouse pointer is hidden while typing, as in GVim (default: on)
+set nomousehide
+
 " Keep the input method active in every mode (default: only where text
 " is typed; see "Input methods")
 let g:ng_ime_insert_only = 0

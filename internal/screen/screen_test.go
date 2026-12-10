@@ -239,12 +239,14 @@ func TestOptions(t *testing.T) {
 	s := New(1, 1)
 	apply(t, s, ev("option_set",
 		[]any{"guifont", "Courier 10 Pitch OT:h11"},
-		[]any{"linespace", int64(2)}),
+		[]any{"linespace", int64(2)},
+		[]any{"mousehide", true}),
 		ev("set_title", []any{"ng - main.go"}))
-	if s.OptionString("guifont") != "Courier 10 Pitch OT:h11" || s.OptionInt("linespace") != 2 {
+	if s.OptionString("guifont") != "Courier 10 Pitch OT:h11" || s.OptionInt("linespace") != 2 ||
+		!s.OptionBool("mousehide") || s.OptionBool("mousefocus") {
 		t.Errorf("options %#v", s.Options)
 	}
-	if got := s.TakeOptionChanges(); len(got) != 2 {
+	if got := s.TakeOptionChanges(); len(got) != 3 {
 		t.Errorf("changes %v", got)
 	}
 	if got := s.TakeOptionChanges(); len(got) != 0 {

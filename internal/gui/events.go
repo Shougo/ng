@@ -54,6 +54,7 @@ func (a *App) handle(e event) bool {
 		return a.commit(e)
 	case C.SDL_EVENT_MOUSE_BUTTON_DOWN, C.SDL_EVENT_MOUSE_BUTTON_UP,
 		C.SDL_EVENT_MOUSE_MOTION, C.SDL_EVENT_MOUSE_WHEEL:
+		a.showMouse()
 		a.mouse(e)
 	case C.SDL_EVENT_DROP_FILE:
 		if e.drop != "" {
@@ -118,7 +119,27 @@ func (a *App) keyEvent(e event) {
 		a.tracef(now, "key     0x%x typed=%q mod=0x%x repeat=%v kbd=%d stamp=%.3f text-input=%v",
 			e.key, rune(e.typed), e.mod, e.repeat, e.kbd, e.stamp, a.textInput)
 	}
+	if e.key < C.SDLK_LCTRL || e.key > C.SDLK_RGUI {
+		// A modifier alone (Alt of Alt+Tab, say) is not typing.
+		a.hideMouse()
+	}
 	a.keyDown(e)
+}
+
+// hideMouse hides the mouse pointer when a key is typed, if 'mousehide' is
+// set (on by default), as GVim does. Using the mouse shows it again.
+func (a *App) hideMouse() {
+	if !a.mouseHidden && a.scr.OptionBool("mousehide") {
+		a.mouseHidden = bool(C.SDL_HideCursor())
+	}
+}
+
+// showMouse shows the pointer hidden by hideMouse.
+func (a *App) showMouse() {
+	if a.mouseHidden {
+		C.SDL_ShowCursor()
+		a.mouseHidden = false
+	}
 }
 
 // editing takes the input method's preedit text: drawn by ng at the
