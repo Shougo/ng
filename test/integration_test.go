@@ -10,6 +10,7 @@ package test
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,10 +40,15 @@ type harness struct {
 
 	flushed   chan struct{}
 	uiEntered chan struct{}
-	setSize   chan []any
-	vars      chan []any
-	copies    chan string
-	restart   chan *nvim.Restart // nil: not watched
+	// The UI options at the first flush after UIEnter, when ng shows its
+	// window. entered and sentEnter are guarded by mu.
+	enterFlush chan map[string]any
+	entered    bool
+	sentEnter  bool
+	setSize    chan []any
+	vars       chan []any
+	copies     chan string
+	restart    chan *nvim.Restart // nil: not watched
 }
 
 func start(t *testing.T, cols, rows int, withPaint bool, args ...string) *harness {
@@ -52,8 +58,9 @@ func start(t *testing.T, cols, rows int, withPaint bool, args ...string) *harnes
 		bin = "nvim"
 	}
 	h := &harness{t: t, scr: screen.New(cols, rows), flushed: make(chan struct{}, 1),
-		uiEntered: make(chan struct{}, 1), setSize: make(chan []any, 16),
-		vars: make(chan []any, 16), copies: make(chan string, 16)}
+		uiEntered: make(chan struct{}, 1), enterFlush: make(chan map[string]any, 1),
+		setSize: make(chan []any, 16),
+		vars:    make(chan []any, 16), copies: make(chan string, 16)}
 	if withPaint {
 		f, err := font.NewSet("Courier 10 Pitch,DejaVu Sans Mono,monospace:h11", "", 96, 0)
 		if err != nil {
@@ -105,6 +112,9 @@ func (h *harness) onNotify(method string, params []any) {
 	}
 	if method == nvim.UIEnterNotification {
 		h.nv.EnableTTY() // as the GUI does
+		h.mu.Lock()
+		h.entered = true
+		h.mu.Unlock()
 		select {
 		case h.uiEntered <- struct{}{}:
 		default:
@@ -132,6 +142,10 @@ func (h *harness) onNotify(method string, params []any) {
 		for _, r := range h.scr.TakeDirty() {
 			paint.Row(h.img, h.scr, h.fonts, r)
 		}
+	}
+	if flush && h.entered && !h.sentEnter && h.enterFlush != nil {
+		h.sentEnter = true
+		h.enterFlush <- maps.Clone(h.scr.Options)
 	}
 	h.mu.Unlock()
 	for _, r := range responses {
@@ -316,7 +330,8 @@ func TestRestart(t *testing.T) {
 	}
 
 	h2 := &harness{t: t, scr: screen.New(40, 6), flushed: make(chan struct{}, 1),
-		uiEntered: make(chan struct{}, 1), setSize: make(chan []any, 16), vars: make(chan []any, 16)}
+		uiEntered: make(chan struct{}, 1), enterFlush: make(chan map[string]any, 1),
+		setSize: make(chan []any, 16), vars: make(chan []any, 16)}
 	nv, err := nvim.Connect(r.Addr, h2.onNotify, nil)
 	if err != nil {
 		t.Fatalf("connect to the new server %s: %v", r.Addr, err)

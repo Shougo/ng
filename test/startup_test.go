@@ -112,7 +112,7 @@ func TestAttachDuringInputPrompt(t *testing.T) {
 func reconnect(t *testing.T, addr string) (*harness, *nvim.Nvim) {
 	t.Helper()
 	h := &harness{t: t, scr: screen.New(60, 8), flushed: make(chan struct{}, 1),
-		uiEntered: make(chan struct{}, 1)}
+		uiEntered: make(chan struct{}, 1), enterFlush: make(chan map[string]any, 1)}
 	var nv *nvim.Nvim
 	var err error
 	for i := 0; i < 50; i++ {
@@ -215,6 +215,24 @@ func TestUIEnterAfterConfig(t *testing.T) {
 	}
 }
 
+// ng shows its window at the first flush after UIEnter, with the fonts in
+// the UI options then. A 'guifont' set in the config must be there, even
+// when the config flushed earlier (vim._core.ui2's enable() does, like
+// :redraw here): Neovim holds UI events until a flush but sends the
+// UIEnter notification at once, so the option_set can come after it
+// (issue #4).
+func TestConfigFontAtFlushAfterUIEnter(t *testing.T) {
+	h := start(t, 40, 6, false, "-c", "redraw", "-c", "set guifont=NgTestFont:h12")
+	select {
+	case opts := <-h.enterFlush:
+		if g := opts["guifont"]; g != "NgTestFont:h12" {
+			t.Errorf("guifont at the first flush after UIEnter = %#v, want the config's", g)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no flush after UIEnter")
+	}
+}
+
 // Attaching to a running server also sends UIEnter, so "ng --server"
 // shows its window too.
 func TestUIEnterOnReattach(t *testing.T) {
@@ -231,6 +249,12 @@ func TestUIEnterOnReattach(t *testing.T) {
 	case <-h2.uiEntered:
 	case <-time.After(5 * time.Second):
 		t.Fatal("no UIEnter notification after reattaching")
+	}
+	// The window is shown at the flush that follows.
+	select {
+	case <-h2.enterFlush:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no flush after UIEnter on reattaching")
 	}
 }
 

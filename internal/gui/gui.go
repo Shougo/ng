@@ -537,7 +537,8 @@ func (a *App) applyBatch(b batch) (drawn bool, err error) {
 		}
 		return false, nil
 	case b.uiEnter:
-		return a.applyUIEnter(b), nil
+		a.applyUIEnter(b)
+		return false, nil
 	case b.copy != nil:
 		a.tracef(b.at, "copy    %d bytes", len(*b.copy))
 		setClipboard(*b.copy)
@@ -557,19 +558,16 @@ func (a *App) applyVar(b batch) {
 	a.updateTextInput()
 }
 
-// applyUIEnter handles UIEnter, after which the config has run, and
-// reports whether it painted.
-func (a *App) applyUIEnter(b batch) bool {
+// applyUIEnter handles UIEnter, after which the config has run.
+func (a *App) applyUIEnter(b batch) {
 	a.tracef(b.at, "startup UIEnter (config has run)")
 	a.uiEntered = true
 	a.nv.EnableTTY() // for vim.ui.img; see its comment
-	if !a.flushed || a.shown {
-		return false
-	}
-	// Nothing may change after UIEnter: show what we have.
-	a.show()
-	a.paintDirty()
-	return true
+	// The window is shown at the next flush, not now. Neovim holds UI
+	// events until a flush, but sends this notification at once, so the
+	// option_set of a 'guifont' set in the config can arrive after it when
+	// the config flushed earlier (vim._core.ui2's enable(), :redraw).
+	// Showing now would size the window with the old font.
 }
 
 // applyRedraw applies one redraw notification and reports whether it
