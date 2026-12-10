@@ -313,20 +313,79 @@ func (a *App) mouse(e event) {
 			a.nv.InputMouse(name, "press", mod, row, col)
 		} else {
 			a.mouseButton = ""
+			a.dragAt = time.Time{}
 			a.nv.InputMouse(name, "release", mod, row, col)
 		}
 	case C.SDL_EVENT_MOUSE_MOTION:
-		row, col := a.cellAt(e.x, e.y)
-		moved := row != a.mouseRow || col != a.mouseCol
-		a.mouseRow, a.mouseCol = row, col
-		if a.mouseButton != "" && moved {
-			a.nv.InputMouse(a.mouseButton, "drag", mod, row, col)
+		if a.mouseButton != "" {
+			a.drag(e.x, e.y, mod)
+			return
 		}
+		a.mouseRow, a.mouseCol = a.cellAt(e.x, e.y)
 	case C.SDL_EVENT_MOUSE_WHEEL:
 		row, col := a.cellAt(e.x, e.y)
 		a.wheel(e.wheelY, false, mod, row, col)
 		a.wheel(e.wheelX, true, mod, row, col)
 	}
+}
+
+// dragCell is the cell to send for a drag with the pointer at x, y, and
+// how many pixels (window coordinates) it is above or below the grid. A
+// pointer above the grid is on row -1, which makes Neovim scroll up; see
+// input.DragRow.
+func (a *App) dragCell(x, y float32) (row, col int, offshoot float64) {
+	d := float64(C.ng_pixel_density(a.win))
+	row, off := input.DragRow(float64(y)*d, a.fonts.CellH, a.scr.Height)
+	_, col = a.cellAt(x, y)
+	return row, col, off / d
+}
+
+// drag sends a drag to the cell under the pointer when it changes cell,
+// and, while the pointer is above or below the grid, has repeatDrag send
+// it again so that holding it there keeps scrolling the selection.
+func (a *App) drag(x, y float32, mod string) {
+	a.dragX, a.dragY = x, y
+	row, col, offshoot := a.dragCell(x, y)
+	if row != a.mouseRow || col != a.mouseCol {
+		a.mouseRow, a.mouseCol = row, col
+		a.nv.InputMouse(a.mouseButton, "drag", mod, row, col)
+	}
+	switch {
+	case offshoot == 0:
+		a.dragAt = time.Time{}
+	case a.dragAt.IsZero():
+		a.dragAt = time.Now().Add(input.DragRepeatDelay(offshoot))
+	}
+}
+
+// repeatDrag sends the drag again while the pointer stays above or below
+// the grid, sooner the farther away it is, like GVim. Neovim ignores a
+// drag to the cell of the previous one, so every other one is a column
+// over, as GVim does (gui_gtk_x11.c motion_repeat_timer_cb).
+func (a *App) repeatDrag() {
+	a.dragAt = time.Time{}
+	if a.mouseButton == "" || !a.scr.MouseEnabled || C.SDL_GetMouseState(nil, nil) == 0 {
+		return // released where ng did not see it, or the mouse is off
+	}
+	row, col, offshoot := a.dragCell(a.dragX, a.dragY)
+	if offshoot == 0 {
+		return
+	}
+	a.dragShift = !a.dragShift
+	if a.dragShift {
+		if col+1 < a.scr.Width {
+			col++
+		} else {
+			col--
+		}
+	}
+	a.mouseRow, a.mouseCol = row, col
+	mod := input.MouseModifier(mods(uint16(C.SDL_GetModState())))
+	if a.trace != nil {
+		a.tracef(time.Now(), "drag    repeat %s at %d,%d offshoot=%.0f", a.mouseButton, row, col, offshoot)
+	}
+	a.nv.InputMouse(a.mouseButton, "drag", mod, row, col)
+	a.dragAt = time.Now().Add(input.DragRepeatDelay(offshoot))
 }
 
 // wheel sends ticks whole wheel steps along one axis, one event each.

@@ -1,5 +1,7 @@
 package input
 
+import "time"
+
 // WheelSteps returns the nvim_input_mouse wheel action and how many times
 // to send it for ticks whole wheel steps along one axis: up (or right
 // when horizontal) for positive ticks.
@@ -15,4 +17,33 @@ func WheelSteps(ticks int, horizontal bool) (action string, n int) {
 		return "down", -ticks
 	}
 	return "", 0
+}
+
+// DragRow maps the y of a dragging pointer, in pixels from the top of the
+// grid, to the row to send, as GVim does (gui.c gui_send_mouse_event):
+// above the grid is row -1, which makes Neovim scroll up a line; below it
+// is the last row, below every window, which makes Neovim scroll down.
+// offshoot is how many pixels the pointer is above or below the grid, 0
+// when it is on the grid.
+func DragRow(y float64, cellH, rows int) (row int, offshoot float64) {
+	bottom := float64(cellH * rows)
+	switch {
+	case y < 0:
+		return -1, -y
+	case y >= bottom:
+		return rows - 1, y - bottom + 1
+	}
+	return int(y) / cellH, 0
+}
+
+// DragRepeatDelay is how long to wait before sending a drag again while
+// the pointer stays offshoot pixels outside the grid, so that holding it
+// there keeps scrolling: 135ms at the edge, falling linearly to 5ms at 127
+// pixels away, as in GVim (gui_gtk_x11.c motion_notify_event).
+func DragRepeatDelay(offshoot float64) time.Duration {
+	if offshoot > 127 {
+		return 5 * time.Millisecond
+	}
+	ms := 130*(127-int(offshoot))/127 + 5
+	return time.Duration(ms) * time.Millisecond
 }

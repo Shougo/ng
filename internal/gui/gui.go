@@ -96,6 +96,9 @@ type App struct {
 	mouseButton  string
 	mouseRow     int
 	mouseCol     int
+	dragX, dragY float32   // where the pointer of a drag last was, window coordinates
+	dragAt       time.Time // when to send the drag again (zero: not outside the grid)
+	dragShift    bool      // the next repeated drag is one column over; see repeatDrag
 
 	trace      io.Writer
 	traceStart time.Time
@@ -392,7 +395,8 @@ func (a *App) loop() error {
 }
 
 // timers does what is due without an event: showing the window after
-// showTimeout, and answering a resize once the size settles.
+// showTimeout, answering a resize once the size settles, and repeating a
+// drag held outside the grid.
 func (a *App) timers() {
 	if !a.shown && time.Since(a.traceStart) > showTimeout && a.flushed {
 		// Show the window even if UIEnter never comes (an old Neovim, or
@@ -405,6 +409,9 @@ func (a *App) timers() {
 	if !a.settleAt.IsZero() && !time.Now().Before(a.settleAt) {
 		a.settle()
 		a.present()
+	}
+	if !a.dragAt.IsZero() && !time.Now().Before(a.dragAt) {
+		a.repeatDrag()
 	}
 	if len(a.refreshAt) > 0 && !time.Now().Before(a.refreshAt[0]) {
 		for len(a.refreshAt) > 0 && !time.Now().Before(a.refreshAt[0]) {
@@ -424,10 +431,13 @@ func (a *App) wait(ev *C.SDL_Event) (got bool, err error) {
 	case !a.shown:
 		// Wake up regularly while hidden, for the timeout in timers.
 		return C.ng_wait_timeout(ev, 50) != 0, nil
-	case len(a.refreshAt) > 0 || !a.settleAt.IsZero():
+	case len(a.refreshAt) > 0 || !a.settleAt.IsZero() || !a.dragAt.IsZero():
 		next := a.settleAt
 		if len(a.refreshAt) > 0 && (next.IsZero() || a.refreshAt[0].Before(next)) {
 			next = a.refreshAt[0]
+		}
+		if !a.dragAt.IsZero() && (next.IsZero() || a.dragAt.Before(next)) {
+			next = a.dragAt
 		}
 		ms := max(1, int(time.Until(next)/time.Millisecond)+1)
 		return C.ng_wait_timeout(ev, C.int(ms)) != 0, nil
