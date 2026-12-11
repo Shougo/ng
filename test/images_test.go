@@ -94,3 +94,31 @@ func testPNG(t *testing.T, w, h int) []byte {
 	}
 	return b.Bytes()
 }
+
+// vim.ui.img asks the cell size with CSI 16t (through nvim_ui_send and
+// vim.tty.request); ng answers with its own cell size.
+func TestCellSizeQuery(t *testing.T) {
+	h := start(t, 40, 12, false)
+	if ok, _ := h.nv.Call("nvim_exec_lua",
+		"local ok, tty = pcall(require, 'vim.tty') return ok and tty.request ~= nil", []any{}); ok != true {
+		t.Skip("this Neovim has no vim.tty (0.13 or later)")
+	}
+	h.waitFor("first screen", func(s *screen.Screen) bool { return row(s, 1) == "~" })
+	h.mu.Lock()
+	h.scr.Graphics.SetCellSize(9, 19)
+	h.mu.Unlock()
+	got, err := h.nv.Call("nvim_exec_lua", `
+		local res
+		require('vim.tty').request('\27[16t', { timeout = 3000 }, function(r)
+			res = r
+			return true
+		end)
+		vim.wait(3000, function() return res ~= nil end)
+		return res`, []any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "\x1b[6;19;9t" {
+		t.Errorf("response %q, want ESC[6;19;9t", got)
+	}
+}

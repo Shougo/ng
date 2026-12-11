@@ -105,7 +105,12 @@ type Screen struct {
 }
 
 // ResetGraphics forgets all images, as when attaching to another server.
-func (s *Screen) ResetGraphics() { s.Graphics = kitty.New() }
+// The cell size stays.
+func (s *Screen) ResetGraphics() {
+	w, h := s.Graphics.CellSize()
+	s.Graphics = kitty.New()
+	s.Graphics.SetCellSize(w, h)
+}
 
 // New returns a screen of the given size.
 func New(width, height int) *Screen {

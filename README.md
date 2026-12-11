@@ -116,9 +116,10 @@ alike. There is no ng-specific API.
 with `nvim_ui_send()`. ng receives them like a terminal (it sets the
 `stdout_tty` UI option once Neovim has started) and understands the part
 of the protocol Neovim uses: PNG and raw RGB(A) images sent directly,
-placing, moving and deleting them, and the query that
-`vim.ui.img._supported()` makes. Plugins that write kitty graphics
-sequences with `nvim_ui_send()` themselves work too, within that part.
+placing, moving and deleting them, the query that
+`vim.ui.img._supported()` makes, and the cell size query (CSI 16t).
+Plugins that write kitty graphics sequences with `nvim_ui_send()`
+themselves work too, within that part.
 
 Images behave like text: they are placed on cells, sized in cells
 (`width`, `height`), and move with the text when a window scrolls; an

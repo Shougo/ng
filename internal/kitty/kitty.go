@@ -13,7 +13,8 @@
 // Supported: transmission of PNG (f=100) and raw RGB/RGBA (f=24, f=32)
 // data, directly (t=d) and in chunks (m=1); a=t, a=T, a=p, a=d (d=a/A,
 // i/I), a=q. Placements are kept in cell coordinates and move with the
-// text when the grid scrolls, as in kitty.
+// text when the grid scrolls, as in kitty. The cell size query CSI 16t is
+// answered once the cell size is known (SetCellSize).
 package kitty
 
 import (
@@ -57,6 +58,8 @@ type Terminal struct {
 	loadControl map[string]string
 	loadData    []byte
 	loadQuiet   int
+
+	cellW, cellH int // in pixels; 0 until SetCellSize
 
 	responses []string
 	changed   bool
@@ -142,7 +145,22 @@ func stringEnd(b []byte) (end, n int, complete bool) {
 	return 0, 0, false
 }
 
+// SetCellSize sets the size of a cell in pixels, the answer to CSI 16t.
+func (t *Terminal) SetCellSize(w, h int) { t.cellW, t.cellH = w, h }
+
+// CellSize returns the size given to SetCellSize.
+func (t *Terminal) CellSize() (w, h int) { return t.cellW, t.cellH }
+
 func (t *Terminal) csi(params []byte, final byte) {
+	if final == 't' && string(params) == "16" {
+		// The cell size in pixels: vim.ui.img asks it to turn an image's
+		// size into cells. Without an answer it waits for 600ms and uses
+		// 10x20.
+		if t.cellW > 0 && t.cellH > 0 {
+			t.responses = append(t.responses, fmt.Sprintf("\x1b[6;%d;%dt", t.cellH, t.cellW))
+		}
+		return
+	}
 	if final != 'H' && final != 'f' {
 		return // ?25l / ?25h and every other control: nothing to do
 	}

@@ -205,3 +205,18 @@ func TestBadDataReported(t *testing.T) {
 		t.Errorf("responses %q", r)
 	}
 }
+
+// vim.ui.img asks the cell size with CSI 16t; it is answered once known.
+func TestCellSizeQuery(t *testing.T) {
+	term := New()
+	term.Feed([]byte("\x1b[16t"))
+	if r := term.TakeResponses(); len(r) != 0 {
+		t.Fatalf("answered %q before the cell size is known", r)
+	}
+	term.SetCellSize(10, 21)
+	feedAll(term, "\x1b[1", "6t", "\x1b[18t", "\x1b[14t")
+	r := term.TakeResponses()
+	if len(r) != 1 || r[0] != "\x1b[6;21;10t" {
+		t.Fatalf("responses %q, want only the cell size", r)
+	}
+}

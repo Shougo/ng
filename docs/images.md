@@ -22,6 +22,17 @@ So ng acts as a terminal that speaks this part of the protocol (package
 work unchanged, and changes to the Lua side keep working as long as the
 protocol stays the same.
 
+## The cell size
+
+Code that turns an image's size in pixels into cells asks the terminal
+for its cell size with CSI 16t through `vim.tty.request()`, and waits for
+the answer `CSI 6 ; height ; width t` (for example the `relative`
+placements proposed for `vim.ui.img` in neovim#39496, which wait up to
+600 ms and then use 10x20). ng answers it with the size of its cells
+in pixels, through `nvim_ui_term_event("termresponse", ...)` like the
+other replies, once its fonts are loaded. CSI 14t and 18t are not
+answered.
+
 ## stdout_tty must be set after startup
 
 Attaching with `stdout_tty` broke `TestGNgVisibleInConfig`. With a TTY
@@ -61,4 +72,5 @@ after those.
   image.
 - `test/images_test.go` (`TestUIImg`, skipped before 0.13): a real
   Neovim calls `_supported()`, `set()`, moves the image, scrolls the
-  window with `2<C-e>` and deletes it.
+  window with `2<C-e>` and deletes it. `TestCellSizeQuery` (0.13): the
+  answer to CSI 16t reaches `vim.tty.request()`.
