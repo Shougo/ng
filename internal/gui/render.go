@@ -62,6 +62,7 @@ func (a *App) loadFonts(guifont, guifontwide string, linespace int) error {
 		a.fonts.Close()
 	}
 	a.fonts, a.fontKey = f, key
+	a.scr.Graphics.SetCellSize(f.CellW, f.CellH) // the answer to CSI 16t
 	a.resetAtlas()
 	a.scr.MarkAllDirty()
 	return nil
