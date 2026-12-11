@@ -5,6 +5,7 @@ package paint
 
 import (
 	"github.com/Shougo/ng/internal/font"
+	"github.com/Shougo/ng/internal/kitty"
 	"github.com/Shougo/ng/internal/screen"
 )
 
@@ -53,7 +54,9 @@ func Row(p Painter, s *screen.Screen, f *font.Set, row int) {
 			continue
 		}
 		a := s.Attr(c.HL)
-		if a.Conceal {
+		if a.Conceal || kitty.IsPlaceholder(c.Text) {
+			// A placeholder shows a tile of an image (Placeholders), not
+			// a glyph.
 			continue
 		}
 		fg, _, _ := s.Colors(c.HL)

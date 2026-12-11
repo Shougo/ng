@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Shougo/ng/internal/font"
+	"github.com/Shougo/ng/internal/kitty"
 	"github.com/Shougo/ng/internal/screen"
 )
 
@@ -346,5 +347,140 @@ func TestImages(t *testing.T) {
 	// The clipped placement starts at column 8 and shows its left half.
 	if c := at(8*cw+1, 2*ch+1); c != (color.RGBA{255, 0, 0, 255}) {
 		t.Errorf("clipped image = %v, want red", c)
+	}
+}
+
+// ph is a placeholder cell: U+10EEEE and the diacritics for marks.
+func ph(marks ...int) string {
+	d := []rune{0x0305, 0x030D, 0x030E, 0x0310}
+	s := string(kitty.PlaceholderRune)
+	for _, m := range marks {
+		s += string(d[m])
+	}
+	return s
+}
+
+// placeholderLine is a grid_line event: a blank, then the cells with
+// highlight 1 (the image id in the foreground color).
+func placeholderLine(row int64, cells ...string) []any {
+	cs := []any{[]any{" ", int64(0)}}
+	for i, c := range cells {
+		if i == 0 {
+			cs = append(cs, []any{c, int64(1)})
+		} else {
+			cs = append(cs, []any{c})
+		}
+	}
+	return []any{"grid_line", []any{int64(1), row, int64(0), cs, false}}
+}
+
+// Unicode placeholders show the image of a virtual placement, tile by
+// tile, at their cells; their text is not drawn.
+func TestPlaceholders(t *testing.T) {
+	f := loadFont(t)
+	cw, ch := f.CellW, f.CellH
+	s := screen.New(7, 3)
+	redraw(t, s,
+		[]any{"default_colors_set", []any{int64(0xffffff), int64(0x000000), int64(0xff0000), int64(0), int64(0)}},
+		[]any{"hl_attr_define", []any{int64(1), map[string]any{"foreground": int64(42)}, map[string]any{}, []any{}}},
+		// Row 0: the first cell gives row and column, the rest follow it.
+		placeholderLine(0, ph(0, 0), ph(), ph(), ph()),
+		// Row 1: only the row in the first cell.
+		placeholderLine(1, ph(1), ph(), ph(), ph()))
+	// An image exactly the size of 4x2 cells, in quadrants: red, green /
+	// blue, white.
+	w, h := 4*cw, 2*ch
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			c := color.NRGBA{255, 0, 0, 255}
+			switch {
+			case x >= w/2 && y < h/2:
+				c = color.NRGBA{0, 255, 0, 255}
+			case x < w/2 && y >= h/2:
+				c = color.NRGBA{0, 0, 255, 255}
+			case x >= w/2:
+				c = color.NRGBA{255, 255, 255, 255}
+			}
+			img.Set(x, y, c)
+		}
+	}
+	var b bytes.Buffer
+	png.Encode(&b, img)
+	enc := base64.StdEncoding.EncodeToString(b.Bytes())
+	s.Graphics.Feed([]byte("\x1b_Gf=100,a=T,t=d,i=42,U=1,c=4,r=2,q=2,m=0;" + enc + "\x1b\\"))
+	if len(s.Graphics.Placements()) != 0 {
+		t.Fatal("a virtual placement was placed on the grid")
+	}
+
+	rec := &recorder{}
+	Row(rec, s, f, 0)
+	if rec.glyphs != 0 {
+		t.Errorf("%d glyphs drawn for placeholders, want 0", rec.glyphs)
+	}
+
+	p := paintAll(s, f)
+	Images(p, s, f)
+	dump(t, "placeholders", p)
+	at := func(x, y int) color.RGBA { return p.Img.RGBAAt(x, y) }
+	for _, c := range []struct {
+		name string
+		x, y int
+		want color.RGBA
+	}{
+		{"top-left", cw + 1, 1, color.RGBA{255, 0, 0, 255}},
+		{"top-right", 5*cw - 2, 1, color.RGBA{0, 255, 0, 255}},
+		{"bottom-left", cw + 1, 2*ch - 2, color.RGBA{0, 0, 255, 255}},
+		{"bottom-right", 5*cw - 2, 2*ch - 2, color.RGBA{255, 255, 255, 255}},
+		{"left of the cells", cw - 2, 1, color.RGBA{0, 0, 0, 255}},
+		{"right of the cells", 5*cw + 1, 1, color.RGBA{0, 0, 0, 255}},
+		{"below the cells", cw + 1, 2*ch + 1, color.RGBA{0, 0, 0, 255}},
+	} {
+		if got := at(c.x, c.y); got != c.want {
+			t.Errorf("%s (%d, %d) = %v, want %v", c.name, c.x, c.y, got, c.want)
+		}
+	}
+
+	// Deleting the image removes the tiles; the placeholders stay text.
+	s.Graphics.Feed([]byte("\x1b_Ga=d,d=I,i=42,q=2\x1b\\"))
+	p = paintAll(s, f)
+	Images(p, s, f)
+	if got := at(cw+1, 1); got != (color.RGBA{0, 0, 0, 255}) {
+		t.Errorf("after delete = %v, want the background", got)
+	}
+}
+
+// The image is fitted into the cells of the virtual placement keeping its
+// aspect ratio, and centered.
+func TestPlaceholderFit(t *testing.T) {
+	f := loadFont(t)
+	cw, ch := f.CellW, f.CellH
+	if 6*cw <= ch {
+		t.Skip("cells too narrow for this test")
+	}
+	s := screen.New(8, 1)
+	redraw(t, s,
+		[]any{"default_colors_set", []any{int64(0xffffff), int64(0x000000), int64(0xff0000), int64(0), int64(0)}},
+		[]any{"hl_attr_define", []any{int64(1), map[string]any{"foreground": int64(7)}, map[string]any{}, []any{}}},
+		placeholderLine(0, ph(0, 0), ph(), ph(), ph(), ph(), ph()))
+	img := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	img.Set(0, 0, color.NRGBA{255, 255, 255, 255})
+	var b bytes.Buffer
+	png.Encode(&b, img)
+	enc := base64.StdEncoding.EncodeToString(b.Bytes())
+	// A square image in a box of 6x1 cells, wider than tall.
+	s.Graphics.Feed([]byte("\x1b_Gf=100,a=T,t=d,i=7,U=1,c=6,r=1,q=2,m=0;" + enc + "\x1b\\"))
+	p := paintAll(s, f)
+	Images(p, s, f)
+	dump(t, "placeholder-fit", p)
+	at := func(x, y int) color.RGBA { return p.Img.RGBAAt(x, y) }
+	if got := at(cw+3*cw, ch/2); got != (color.RGBA{255, 255, 255, 255}) {
+		t.Errorf("center = %v, want the image", got)
+	}
+	if got := at(cw+1, ch/2); got != (color.RGBA{0, 0, 0, 255}) {
+		t.Errorf("left end of the box = %v, want the background", got)
+	}
+	if got := at(7*cw-2, ch/2); got != (color.RGBA{0, 0, 0, 255}) {
+		t.Errorf("right end of the box = %v, want the background", got)
 	}
 }

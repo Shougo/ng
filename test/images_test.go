@@ -4,6 +4,7 @@ package test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"image"
 	"image/color"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Shougo/ng/internal/kitty"
+	"github.com/Shougo/ng/internal/paint"
 	"github.com/Shougo/ng/internal/screen"
 )
 
@@ -121,4 +123,50 @@ func TestCellSizeQuery(t *testing.T) {
 	if got != "\x1b[6;19;9t" {
 		t.Errorf("response %q, want ESC[6;19;9t", got)
 	}
+}
+
+// recordDrawer records the destination rectangles of DrawImage.
+type recordDrawer struct{ dst []image.Rectangle }
+
+func (r *recordDrawer) DrawImage(_ uint32, _ image.Image, _, dst image.Rectangle) {
+	r.dst = append(r.dst, dst)
+}
+
+// An image shown by Unicode placeholder cells in a buffer: the cells reach
+// ng as text with the image id in the foreground color, and the image
+// moves with them when the window scrolls.
+func TestPlaceholderImage(t *testing.T) {
+	h := start(t, 40, 12, true)
+	h.waitFor("first screen", func(s *screen.Screen) bool { return row(s, 1) == "~" })
+	enc := base64.StdEncoding.EncodeToString(testPNG(t, 8, 4))
+	ph := func(marks ...rune) string { return string(kitty.PlaceholderRune) + string(marks) }
+	row0 := ph(0x0305, 0x0305) + ph() + ph() + ph()
+	row1 := ph(0x030D) + ph() + ph() + ph()
+	if _, err := h.nv.Call("nvim_exec_lua", `
+		local enc, row0, row1 = ...
+		vim.api.nvim_ui_send('\27_Gf=100,a=T,t=d,U=1,i=42,c=4,r=2,q=2;' .. enc .. '\27\\')
+		vim.api.nvim_set_hl(0, 'NgImage', { fg = 42 })
+		vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'top', row0, row1, 'bottom' })
+		local ns = vim.api.nvim_create_namespace('ng-image')
+		for l, text in ipairs({ row0, row1 }) do
+			vim.api.nvim_buf_set_extmark(0, ns, l, 0, { end_col = #text, hl_group = 'NgImage' })
+		end`, []any{enc, row0, row1}); err != nil {
+		t.Fatal(err)
+	}
+	tiles := func(s *screen.Screen) []image.Rectangle {
+		d := &recordDrawer{}
+		paint.Placeholders(d, s, h.fonts)
+		return d.dst
+	}
+	cw, ch := h.fonts.CellW, h.fonts.CellH
+	h.waitFor("the image at rows 2 and 3", func(s *screen.Screen) bool {
+		d := tiles(s)
+		return len(d) == 2 && d[0].Min.X == 0 && d[0].Max.X == 4*cw &&
+			d[0].Min.Y >= ch && d[1].Max.Y <= 3*ch
+	})
+	h.input("<C-e>")
+	h.waitFor("the image scrolled up a row", func(s *screen.Screen) bool {
+		d := tiles(s)
+		return len(d) == 2 && d[0].Min.Y >= 0 && d[1].Max.Y <= 2*ch
+	})
 }

@@ -126,7 +126,15 @@ Images behave like text: they are placed on cells, sized in cells
 image scrolled out of its window is gone, like its text. Not yet
 supported: images below the text (negative `zindex` is drawn on top),
 and kitty features Neovim does not use (files, shared memory,
-compression, animation, Unicode placeholders).
+compression, animation).
+
+Images can also be shown with kitty's Unicode placeholders: a virtual
+placement (`U=1`) is drawn at the cells whose text is U+10EEEE with
+diacritics, with the image id in their foreground color. Being text,
+such an image moves, scrolls and is clipped with the window it is in. A
+placeholder is one cell wide only with 'ambiwidth' set to "single" (it
+is an ambiguous width character): with "double", give it one cell with
+`setcellwidths([[0x10EEEE, 0x10EEEE, 1]])`.
 
 ![The ng icon placed with vim.ui.img next to Japanese text](docs/screenshots/image.png)
 

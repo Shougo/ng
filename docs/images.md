@@ -64,6 +64,34 @@ pixel size.
 `:redraw!` and resizes, and plugins do not place their images again
 after those.
 
+## Unicode placeholders
+
+kitty's Unicode placeholders show an image as text: the client creates a
+virtual placement (`a=p` or `a=T` with `U=1`, and `c`/`r` cells) and
+writes cells whose text is U+10EEEE followed by diacritics that number
+the tile's row and column (and the most significant byte of the image
+id), with the image id in the foreground color and the placement id in
+the underline color. Neovim passes these cells to ng as ordinary grid
+text, so the image scrolls, is clipped by windows and floats, and can
+appear in several windows at once, without the client placing it again.
+`vim.ui.img`'s proposed `relative` placements (neovim#39496) and the
+"virtual" placements of the proposed ext_images events (neovim#41287)
+work this way.
+
+- `kitty.Placeholder` reads a cell; missing diacritics are taken from the
+  placeholder on the left, following the protocol's rules.
+- `paint.Placeholders` draws the tiles, joining neighbouring cells of one
+  image row into one `DrawImage`. It looks at the grid only while a
+  virtual placement exists. The image is fitted into the placement's
+  cells keeping its aspect ratio, and centered, as kitty and Ghostty do.
+- `paint.Row` does not draw the placeholder's glyph.
+- Virtual placements have no position: they are not moved by
+  `grid_scroll`, nor deleted by `grid_clear` or `a=d,d=a`; `d=i` deletes
+  them.
+- U+10EEEE is an ambiguous width character: with 'ambiwidth' "double"
+  Neovim gives it two cells, and ng draws one cell's worth of the tile in
+  the left one.
+
 ## Tests
 
 - `internal/kitty`: the exact byte sequences `_kitty.lua` writes, split
@@ -73,4 +101,9 @@ after those.
 - `test/images_test.go` (`TestUIImg`, skipped before 0.13): a real
   Neovim calls `_supported()`, `set()`, moves the image, scrolls the
   window with `2<C-e>` and deletes it. `TestCellSizeQuery` (0.13): the
-  answer to CSI 16t reaches `vim.tty.request()`.
+  answer to CSI 16t reaches `vim.tty.request()`. `TestPlaceholderImage`:
+  placeholder cells in a buffer, highlighted with the image id, draw the
+  image there, and it moves up with `<C-e>`.
+- `internal/kitty` (`TestPlaceholder`, `TestVirtualPlacement`) and
+  `internal/paint` (`TestPlaceholders`, `TestPlaceholderFit`): the
+  diacritic rules, and the pixels of the tiles.

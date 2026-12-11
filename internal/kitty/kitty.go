@@ -13,8 +13,10 @@
 // Supported: transmission of PNG (f=100) and raw RGB/RGBA (f=24, f=32)
 // data, directly (t=d) and in chunks (m=1); a=t, a=T, a=p, a=d (d=a/A,
 // i/I), a=q. Placements are kept in cell coordinates and move with the
-// text when the grid scrolls, as in kitty. The cell size query CSI 16t is
-// answered once the cell size is known (SetCellSize).
+// text when the grid scrolls, as in kitty. Virtual placements (U=1) are
+// shown where the grid holds Unicode placeholder cells (see
+// placeholder.go). The cell size query CSI 16t is answered once the cell
+// size is known (SetCellSize).
 package kitty
 
 import (
@@ -36,7 +38,11 @@ type Placement struct {
 	Row, Col   int    // top-left cell, 0-based
 	Cols, Rows int    // size in cells, 0 = from the image size
 	Z          int    // stacking order; negative is meant to be below text
-	order      uint64 // creation order, to break ties in Z
+	// Virtual is a placement made with U=1: it has no position (Row and
+	// Col are unused) and is shown at the Unicode placeholder cells that
+	// name its image.
+	Virtual bool
+	order   uint64 // creation order, to break ties in Z
 }
 
 type key struct{ image, placement uint32 }
@@ -310,6 +316,7 @@ func (t *Terminal) place(c map[string]string) {
 	}
 	p.Row, p.Col = t.row, t.col
 	p.Cols, p.Rows, p.Z = num(c, "c"), num(c, "r"), num(c, "z")
+	p.Virtual = c["U"] == "1"
 	t.changed = true
 }
 
@@ -320,9 +327,11 @@ func (t *Terminal) delete(c map[string]string) {
 	}
 	free := d == strings.ToUpper(d)
 	switch strings.ToLower(d) {
-	case "a": // all placements on screen
-		for k := range t.placements {
-			delete(t.placements, k)
+	case "a": // all placements on screen: virtual ones are not on it
+		for k, p := range t.placements {
+			if !p.Virtual {
+				delete(t.placements, k)
+			}
 		}
 	case "i": // placements of image i (only placement p, if given)
 		id, pid := uint32(num(c, "i")), uint32(num(c, "p"))
@@ -384,11 +393,14 @@ func (t *Terminal) TakeChanged() bool {
 // Image returns the image with the given id.
 func (t *Terminal) Image(id uint32) image.Image { return t.images[id] }
 
-// Placements returns the placements in drawing order: by Z, then by age.
+// Placements returns the placements that have a position on the grid
+// (not the virtual ones) in drawing order: by Z, then by age.
 func (t *Terminal) Placements() []Placement {
 	ps := make([]Placement, 0, len(t.placements))
 	for _, p := range t.placements {
-		ps = append(ps, *p)
+		if !p.Virtual {
+			ps = append(ps, *p)
+		}
 	}
 	sort.Slice(ps, func(i, j int) bool {
 		if ps[i].Z != ps[j].Z {
@@ -407,7 +419,7 @@ func (t *Terminal) Scroll(top, bot, left, right, rows int) {
 		return
 	}
 	for k, p := range t.placements {
-		if p.Row < top || p.Row >= bot || p.Col < left || p.Col >= right {
+		if p.Virtual || p.Row < top || p.Row >= bot || p.Col < left || p.Col >= right {
 			continue
 		}
 		p.Row -= rows
@@ -418,13 +430,49 @@ func (t *Terminal) Scroll(top, bot, left, right, rows int) {
 	}
 }
 
-// Clear deletes every placement (the images stay loaded), as when the
-// whole screen is cleared.
+// Clear deletes every placement on the screen (the images and the
+// virtual placements stay), as when the whole screen is cleared.
 func (t *Terminal) Clear() {
-	if len(t.placements) > 0 {
-		t.placements = map[key]*Placement{}
-		t.changed = true
+	for k, p := range t.placements {
+		if !p.Virtual {
+			delete(t.placements, k)
+			t.changed = true
+		}
 	}
+}
+
+// Virtual returns the virtual placement p of image id. With p == 0 it
+// returns any virtual placement of the image (the protocol leaves the
+// choice to the terminal): the oldest.
+func (t *Terminal) Virtual(id, p uint32) (Placement, bool) {
+	if p != 0 {
+		v := t.placements[key{id, p}]
+		if v == nil || !v.Virtual {
+			return Placement{}, false
+		}
+		return *v, true
+	}
+	var found *Placement
+	for k, v := range t.placements {
+		if k.image == id && v.Virtual && (found == nil || v.order < found.order) {
+			found = v
+		}
+	}
+	if found == nil {
+		return Placement{}, false
+	}
+	return *found, true
+}
+
+// HasVirtual reports whether there is any virtual placement: if not, the
+// grid need not be searched for placeholder cells.
+func (t *Terminal) HasVirtual() bool {
+	for _, p := range t.placements {
+		if p.Virtual {
+			return true
+		}
+	}
+	return false
 }
 
 func num(c map[string]string, k string) int {

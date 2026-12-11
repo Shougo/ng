@@ -220,3 +220,74 @@ func TestCellSizeQuery(t *testing.T) {
 		t.Fatalf("responses %q, want only the cell size", r)
 	}
 }
+
+// Virtual placements (U=1) have no position: they are not drawn as
+// placements, do not scroll, and survive deleting what is on the screen.
+func TestVirtualPlacement(t *testing.T) {
+	term := New()
+	feedAll(term, transmit(5, pngBytes(t, 4, 4), 4096)...)
+	term.Feed([]byte(seq("a=p,U=1,i=5,p=3,c=6,r=2,q=2", "")))
+	feedAll(term, place(5, 9, 2, 2, ""))
+	if ps := term.Placements(); len(ps) != 1 || ps[0].ID != 9 {
+		t.Fatalf("placements %+v, want only the direct one", ps)
+	}
+	v, ok := term.Virtual(5, 3)
+	if !ok || !v.Virtual || v.Cols != 6 || v.Rows != 2 {
+		t.Fatalf("virtual placement %+v, %v", v, ok)
+	}
+	if v, ok := term.Virtual(5, 0); !ok || v.ID != 3 {
+		t.Fatalf("any virtual placement of 5: %+v, %v", v, ok)
+	}
+	if _, ok := term.Virtual(5, 9); ok {
+		t.Fatal("a direct placement found as virtual")
+	}
+	term.Scroll(0, 10, 0, 10, 5)
+	term.Clear()
+	term.Feed([]byte(seq("a=d,d=A,q=2", "")))
+	if _, ok := term.Virtual(5, 3); !ok || term.Image(5) == nil {
+		t.Fatal("scrolling or deleting the screen's placements removed the virtual one")
+	}
+	if !term.HasVirtual() {
+		t.Fatal("HasVirtual = false")
+	}
+	term.Feed([]byte(seq("a=d,d=I,i=5,q=2", "")))
+	if _, ok := term.Virtual(5, 3); ok || term.Image(5) != nil || term.HasVirtual() {
+		t.Fatal("d=I did not delete the virtual placement and the image")
+	}
+}
+
+func TestPlaceholder(t *testing.T) {
+	ph := func(marks ...rune) string { return string(PlaceholderRune) + string(marks) }
+	const r0, r1, r2 = 0x0305, 0x030D, 0x030E
+	for _, c := range []struct {
+		name   string
+		text   string
+		fg, ul uint32
+		prev   *Tile
+		want   Tile
+		ok     bool
+	}{
+		{"not a placeholder", "a", 42, 0, nil, Tile{}, false},
+		{"row and column", ph(r1, r2), 42, 0, nil, Tile{Image: 42, Row: 1, Col: 2}, true},
+		{"high byte of the id", ph(r0, r1, r2), 42, 7, nil, Tile{Image: 42 | 2<<24, Placement: 7, Row: 0, Col: 1}, true},
+		{"24-bit id", ph(r0, r0), 0x123456, 0, nil, Tile{Image: 0x123456}, true},
+		{"bare after a placeholder", ph(), 42, 0, &Tile{Image: 42 | 2<<24, Row: 1, Col: 4}, Tile{Image: 42 | 2<<24, Row: 1, Col: 5}, true},
+		{"bare, other image on the left", ph(), 42, 0, &Tile{Image: 43, Row: 1, Col: 4}, Tile{}, false},
+		{"bare, other placement on the left", ph(), 42, 1, &Tile{Image: 42, Row: 1, Col: 4}, Tile{}, false},
+		{"bare, first", ph(), 42, 0, nil, Tile{}, false},
+		{"row only, first", ph(r1), 42, 0, nil, Tile{Image: 42, Row: 1}, true},
+		{"row only, same row", ph(r1), 42, 0, &Tile{Image: 42, Row: 1, Col: 0}, Tile{Image: 42, Row: 1, Col: 1}, true},
+		{"row only, other row", ph(r2), 42, 0, &Tile{Image: 42, Row: 1, Col: 3}, Tile{Image: 42, Row: 2}, true},
+		{"row and column, next column", ph(r1, r2), 42, 0, &Tile{Image: 42 | 3<<24, Row: 1, Col: 1}, Tile{Image: 42 | 3<<24, Row: 1, Col: 2}, true},
+		{"row and column, not next", ph(r1, r2), 42, 0, &Tile{Image: 42 | 3<<24, Row: 1, Col: 0}, Tile{Image: 42, Row: 1, Col: 2}, true},
+		{"other combining marks ignored", ph(r1, r2, 0x0300), 42, 0, nil, Tile{Image: 42, Row: 1, Col: 2}, true},
+	} {
+		got, ok := Placeholder(c.text, c.fg, c.ul, c.prev)
+		if ok != c.ok || got != c.want {
+			t.Errorf("%s: got %+v, %v; want %+v, %v", c.name, got, ok, c.want, c.ok)
+		}
+	}
+	if len(diacritics) != 297 || diacritics[0] != 0x0305 || diacritics[296] != 0x1D244 {
+		t.Errorf("diacritics: %d, first %U, last %U", len(diacritics), diacritics[0], diacritics[len(diacritics)-1])
+	}
+}
