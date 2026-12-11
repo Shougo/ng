@@ -291,3 +291,18 @@ func TestPlaceholder(t *testing.T) {
 		t.Errorf("diacritics: %d, first %U, last %U", len(diacritics), diacritics[0], diacritics[len(diacritics)-1])
 	}
 }
+
+// Base64 without its padding (kitten icat writes so): a 1x1 RGBA image in
+// 6 characters needs 4 bytes, one more than the decoding of the padded
+// form has room for.
+func TestUnpaddedPayload(t *testing.T) {
+	term := New()
+	term.Feed([]byte(seq("f=32,s=1,v=1,a=t,t=d,i=3,q=2", "/wAA/w")))
+	img := term.Image(3)
+	if img == nil {
+		t.Fatalf("not loaded: %q", term.TakeResponses())
+	}
+	if r, g, b, a := img.At(0, 0).RGBA(); r != 0xffff || g != 0 || b != 0 || a != 0xffff {
+		t.Errorf("pixel %x %x %x %x", r, g, b, a)
+	}
+}

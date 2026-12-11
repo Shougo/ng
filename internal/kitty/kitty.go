@@ -263,8 +263,11 @@ func decode(c map[string]string, payload []byte) (image.Image, error) {
 	raw := make([]byte, base64.StdEncoding.DecodedLen(len(payload)))
 	n, err := base64.StdEncoding.Decode(raw, bytes.TrimRight(payload, "\r\n"))
 	if err != nil {
-		// Some writers drop the padding.
-		n, err = base64.RawStdEncoding.Decode(raw, bytes.TrimRight(payload, "="))
+		// Some writers drop the padding: without it, the data may be a
+		// byte longer than StdEncoding.DecodedLen has room for.
+		p := bytes.TrimRight(payload, "=\r\n")
+		raw = make([]byte, base64.RawStdEncoding.DecodedLen(len(p)))
+		n, err = base64.RawStdEncoding.Decode(raw, p)
 		if err != nil {
 			return nil, err
 		}
