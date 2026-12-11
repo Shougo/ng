@@ -28,8 +28,7 @@ func (a *App) handle(e event) bool {
 		// when the connection closes.
 		a.nv.Command("confirm qall")
 	case C.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, C.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED,
-		C.SDL_EVENT_WINDOW_EXPOSED, C.SDL_EVENT_RENDER_TARGETS_RESET,
-		C.SDL_EVENT_RENDER_DEVICE_RESET:
+		C.SDL_EVENT_WINDOW_EXPOSED:
 		a.windowChanged(e)
 		return true
 	case C.SDL_EVENT_WINDOW_FOCUS_GAINED, C.SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -83,13 +82,6 @@ func (a *App) windowChanged(e event) {
 			a.updatePixelSize(false)
 			a.paintDirty()
 		}
-	case C.SDL_EVENT_RENDER_TARGETS_RESET, C.SDL_EVENT_RENDER_DEVICE_RESET:
-		if a.screenTex != nil {
-			C.SDL_DestroyTexture(a.screenTex)
-			a.screenTex = nil
-		}
-		a.resetAtlas()
-		a.paintDirty()
 	}
 	// SDL_EVENT_WINDOW_EXPOSED: only present again.
 }

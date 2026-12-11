@@ -141,37 +141,46 @@ int ng_wait(SDL_Event *e) { return SDL_WaitEvent(e) ? 1 : 0; }
 int ng_poll(SDL_Event *e) { return SDL_PollEvent(e) ? 1 : 0; }
 int ng_wait_timeout(SDL_Event *e, int ms) { return SDL_WaitEventTimeout(e, ms) ? 1 : 0; }
 
+// ng_preload_gl loads the OpenGL library before the window exists. On
+// Wayland this runs eglInitialize (SDL_EGL_LoadLibrary), the Mesa driver
+// start. The caller unloads it at exit.
+bool ng_preload_gl(void) {
+	return SDL_GL_LoadLibrary(NULL);
+}
+
+// ng_create_window creates the hidden OpenGL window. The attributes are
+// read when the window picks its framebuffer configuration (EGL) and when
+// the context is created: glr needs OpenGL 3.3 core, and ng draws in 2D,
+// so the window needs no depth or stencil buffer.
 SDL_Window *ng_create_window(const char *title, int w, int h) {
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+	SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
 	return SDL_CreateWindow(title, w, h,
-		SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
+		SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN | SDL_WINDOW_OPENGL);
 }
 
-void ng_fill(SDL_Renderer *r, int x, int y, int w, int h, Uint32 rgb) {
-	SDL_SetRenderDrawColor(r, (rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, 0xff);
-	SDL_FRect rect = { (float)x, (float)y, (float)w, (float)h };
-	SDL_RenderFillRect(r, &rect);
-}
-
-SDL_Texture *ng_create_texture(SDL_Renderer *r, int access, int w, int h) {
-	SDL_Texture *t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, access, w, h);
-	if (t) {
-		SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-		SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
+// ng_gl_context creates the window's OpenGL context and makes it current.
+// Buffers are swapped without waiting for vertical sync, as SDL_Renderer
+// did by default: ng presents only when something changed.
+SDL_GLContext ng_gl_context(SDL_Window *w) {
+	SDL_GLContext c = SDL_GL_CreateContext(w);
+	if (!c)
+		return NULL;
+	if (!SDL_GL_MakeCurrent(w, c)) {
+		SDL_GL_DestroyContext(c);
+		return NULL;
 	}
-	return t;
+	SDL_GL_SetSwapInterval(0);
+	return c;
 }
 
-bool ng_update(SDL_Texture *t, int x, int y, int w, int h, const void *pix, int pitch) {
-	SDL_Rect rect = { x, y, w, h };
-	return SDL_UpdateTexture(t, &rect, pix, pitch);
-}
-
-bool ng_blit(SDL_Renderer *r, SDL_Texture *t, int w, int h) {
-	SDL_FRect rect = { 0, 0, (float)w, (float)h };
-	SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
-	bool ok = SDL_RenderTexture(r, t, &rect, &rect);
-	SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-	return ok;
+// ng_gl_getproc returns SDL_GL_GetProcAddress, for glr.
+void *ng_gl_getproc(void) {
+	return (void *)SDL_GL_GetProcAddress;
 }
 
 float ng_pixel_density(SDL_Window *w) {
@@ -196,26 +205,6 @@ bool ng_set_icon(SDL_Window *w, int width, int height, void *rgba) {
 	bool ok = SDL_SetWindowIcon(w, s);
 	SDL_DestroySurface(s);
 	return ok;
-}
-
-// ng_image_texture makes a texture from non-premultiplied RGBA pixels, for
-// an image placed with vim.ui.img. SDL copies the pixels.
-SDL_Texture *ng_image_texture(SDL_Renderer *r, int w, int h, const void *rgba) {
-	SDL_Texture *t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
-	if (!t)
-		return NULL;
-	SDL_UpdateTexture(t, NULL, rgba, w * 4);
-	SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-	SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
-	return t;
-}
-
-// ng_draw_image draws the source rectangle of t scaled into the destination.
-bool ng_draw_image(SDL_Renderer *r, SDL_Texture *t, int sx, int sy, int sw, int sh,
-                   int dx, int dy, int dw, int dh) {
-	SDL_FRect src = { (float)sx, (float)sy, (float)sw, (float)sh };
-	SDL_FRect dst = { (float)dx, (float)dy, (float)dw, (float)dh };
-	return SDL_RenderTexture(r, t, &src, &dst);
 }
 
 // ng_key_up_queued reports whether the release of the key with this

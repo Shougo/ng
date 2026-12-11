@@ -45,8 +45,9 @@ Other goals:
 - **Beautiful text.** Fonts are rendered with FreeType using your
   fontconfig settings. Type 1 and bitmap fonts work too (Pango-based GUIs
   can no longer use them).
-- **Linux only.** X11 and Wayland, including xrdp sessions through SDL's
-  software renderer. Other platforms are well served by other GUIs.
+- **Linux only.** X11 and Wayland, including xrdp sessions (with Mesa's
+  llvmpipe where there is no GPU). Other platforms are well served by
+  other GUIs.
 
 ## NG features
 
@@ -130,7 +131,9 @@ compression, animation, Unicode placeholders).
 
 ## Requirements
 
-- Linux (X11 or Wayland; xrdp sessions work with SDL's software renderer)
+- Linux (X11 or Wayland, including xrdp sessions)
+- OpenGL 3.3: any GPU driver of the last decade, or Mesa's llvmpipe
+  without a GPU
 - Neovim: the **latest stable release series** (currently 0.12) and
   **nightly**. These two are tested every day in CI; older versions are
   not supported (ng shows a warning when started with one). When Neovim
@@ -164,8 +167,9 @@ packages itself, but packagers are welcome (set the version with
 
 Each [release](https://github.com/Shougo/ng/releases) has binaries for
 x86-64 and arm64 Linux. SDL3 is built into them, so they need only
-FreeType and fontconfig, which every desktop has, and glibc 2.35 or
-later (Ubuntu 22.04, Debian 12 and later; Fedora, Arch). They run under
+FreeType and fontconfig, which every desktop has, OpenGL 3.3 (any GPU
+driver of the last decade, or Mesa's llvmpipe without a GPU), and glibc
+2.35 or later (Ubuntu 22.04, Debian 12 and later; Fedora, Arch). They run under
 both X11 and Wayland, with Fcitx and IBus.
 
 ```sh
@@ -227,8 +231,9 @@ foreground anyway.
 
 ng uses Wayland when it is available and X11 otherwise (including xrdp
 sessions). SDL's own environment variables still work, for example
-`SDL_VIDEO_DRIVER=x11 ng` to run under XWayland, or
-`SDL_RENDER_DRIVER=software ng` to avoid the GPU.
+`SDL_VIDEO_DRIVER=x11 ng` to run under XWayland. ng draws with OpenGL
+3.3; to avoid the GPU, use Mesa's software driver:
+`LIBGL_ALWAYS_SOFTWARE=1 ng`.
 
 ng starts `nvim --embed --listen <socket>` in its own session and
 attaches to it. Starting Neovim, loading fontconfig and creating the
@@ -496,7 +501,7 @@ config and file.
 A Neovim GUI does not need widgets: it draws one grid of text. What
 matters is how text is drawn and how input reaches Neovim, so ng keeps
 those in its own hands and uses SDL3 only for the window, input and
-putting pixels on the screen.
+the OpenGL context.
 
 - **Text is ng's own.** ng renders glyphs with FreeType, chooses fonts
   with fontconfig and fits every glyph into its cells. GTK and Qt render
@@ -506,10 +511,10 @@ putting pixels on the screen.
   themselves, without hinting and without Type 1 support.
 - **X11 and Wayland with one code base**, including xrdp sessions.
   Writing both backends directly would double the code to maintain.
-- **Works without a GPU.** SDL_Renderer uses OpenGL or Vulkan when they
-  are available and falls back to software rendering (for example under
-  xrdp) with the same drawing code. Toolkits built on OpenGL alone, such
-  as GLFW, cannot.
+- **Works without a GPU.** ng draws rectangles from textures with
+  OpenGL 3.3 core (`internal/glr`, one small shader program, cached in
+  `~/.cache/ng`). Where there is no GPU (for example under xrdp), Mesa's
+  llvmpipe runs the same drawing code on the CPU.
 - **Input methods later.** SDL3 text input supports IBus, Fcitx 5 and the
   Wayland text-input protocol, should ng need them.
 - **No extra dependencies.** SDL3 is called directly through cgo, without
@@ -583,7 +588,8 @@ full repaint.
 | `internal/font` | fontconfig + FreeType, glyph fitting |
 | `internal/paint` | what to draw; image painter for tests |
 | `internal/input` | key and mouse notation |
-| `internal/gui` | SDL3 window, renderer and events |
+| `internal/glr` | OpenGL 3.3 drawing of rectangles from textures (shared with dtty) |
+| `internal/gui` | SDL3 window, OpenGL context and events |
 
 ### The icon
 

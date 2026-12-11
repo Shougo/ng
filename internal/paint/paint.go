@@ -1,6 +1,6 @@
 // Package paint turns screen state into drawing operations. It is shared by
-// the SDL renderer and the image renderer used in tests, so what the tests
-// see is exactly what the window shows.
+// the window (OpenGL, internal/glr) and the image renderer used in tests,
+// so what the tests see is exactly what the window shows.
 package paint
 
 import (

@@ -1,6 +1,6 @@
-// Package gui is ng's window: SDL3 for the window, input and drawing (with
-// SDL_Renderer, so it runs on OpenGL, Vulkan or SDL's software renderer
-// under xrdp), and the paint package for what to draw.
+// Package gui is ng's window: SDL3 for the window and input, package glr
+// for drawing with OpenGL 3.3 (Mesa's llvmpipe where there is no GPU),
+// and the paint package for what to draw.
 package gui
 
 /*
@@ -10,6 +10,7 @@ package gui
 import "C"
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"github.com/Shougo/ng/internal/drirc"
 	"github.com/Shougo/ng/internal/font"
 	"github.com/Shougo/ng/internal/frame"
+	"github.com/Shougo/ng/internal/glr"
 	"github.com/Shougo/ng/internal/input"
 	"github.com/Shougo/ng/internal/latency"
 	"github.com/Shougo/ng/internal/msgpack"
@@ -58,12 +60,12 @@ type App struct {
 	nv  *nvim.Nvim
 	scr *screen.Screen
 
-	win       *C.SDL_Window
-	ren       *C.SDL_Renderer
-	screenTex *C.SDL_Texture
-	texW      int
-	texH      int
-	atlasTex  *C.SDL_Texture
+	win *C.SDL_Window
+	glc C.SDL_GLContext
+	// gl draws the window (see render.go).
+	gl        *glr.Renderer
+	screenTex *glr.Texture
+	atlasTex  *glr.Texture
 	packer    *atlas.Packer
 	glyphs    map[*font.Glyph]rect
 	upload    []byte
@@ -83,9 +85,6 @@ type App struct {
 	reqW, reqH int            // window size last asked for, in pixels (0: none)
 	wmSized    bool           // the window manager overrides ng's window sizes
 	fitSentAt  time.Time      // when keepGridFitted last asked Neovim to resize
-
-	verts []C.SDL_Vertex
-	idx   []C.int
 
 	attached     bool
 	uiEntered    bool // Neovim's UIEnter has fired: the config has run
@@ -236,6 +235,12 @@ func (a *App) Run(connect Connector, opt Options) error {
 	defer C.SDL_Quit()
 	a.mark("sdl initialized (video driver " + C.GoString(C.SDL_GetCurrentVideoDriver()) + ")")
 
+	if !C.ng_preload_gl() {
+		return sdlError("SDL_GL_LoadLibrary")
+	}
+	defer C.SDL_GL_UnloadLibrary()
+	a.mark("opengl library loaded")
+
 	title := C.CString("ng")
 	a.win = C.ng_create_window(title, 800, 600)
 	C.free(unsafe.Pointer(title))
@@ -245,21 +250,25 @@ func (a *App) Run(connect Connector, opt Options) error {
 	defer C.SDL_DestroyWindow(a.win)
 	a.setIcon()
 	a.mark("window created")
-	a.ren = C.SDL_CreateRenderer(a.win, nil)
-	if a.ren == nil {
-		return sdlError("SDL_CreateRenderer")
+	if a.glc = C.ng_gl_context(a.win); a.glc == nil {
+		return sdlError("SDL_GL_CreateContext (OpenGL 3.3 core)")
 	}
-	defer C.SDL_DestroyRenderer(a.ren)
-	if a.atlasTex = C.ng_create_texture(a.ren, C.SDL_TEXTUREACCESS_STATIC, atlasSize, atlasSize); a.atlasTex == nil {
-		return sdlError("atlas texture")
+	defer C.SDL_GL_DestroyContext(a.glc)
+	a.mark("opengl context created")
+	var err error
+	if a.gl, err = glr.New(C.ng_gl_getproc(), glCacheDir()); err != nil {
+		return err
+	}
+	if a.atlasTex = a.gl.NewTexture(atlasSize, atlasSize, false, nil); a.atlasTex == nil {
+		return errors.New("glr: cannot make the glyph atlas texture")
 	}
 	a.packer = atlas.NewPacker(atlasSize, atlasSize)
-	a.mark("renderer created (" + C.GoString(C.SDL_GetRendererName(a.ren)) + ")")
+	a.mark("renderer created (" + a.gl.Info + ")")
 
 	a.scr = screen.New(opt.Cols, opt.Rows)
 	a.gridCols, a.gridRows = opt.Cols, opt.Rows
 	a.setTextInput(true)
-	err := a.loop()
+	err = a.loop()
 	if a.trace != nil {
 		fmt.Fprintf(a.trace, "# latency (key event to present, inside ng)\n# %s\n",
 			strings.ReplaceAll(latency.Summary(a.latency.Samples()), "\n", "\n# "))
