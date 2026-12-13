@@ -92,6 +92,21 @@ work this way.
   Neovim gives it two cells, and ng draws one cell's worth of the tile in
   the left one.
 
+## Shared memory (t=s)
+
+Plugins that pass on what programs in `:terminal` write may send
+`t=s`: the payload is the base64 name of a POSIX shared memory object
+that holds the data (neokitty does this for mpv's
+`--vo=kitty --vo-kitty-use-shm=yes`). ng reads the object from
+`/dev/shm` (where glibc's `shm_open()` keeps it), honours `S` and `O`,
+and unlinks it once opened, as the protocol asks. As in kitty, `m` is
+ignored for `t=s` (mpv sets `m=1` on every frame and sends no further
+chunk), every failure to read gets the same `EBADF:Failed to read image
+file` answer, and `a=q` with `t=s` reads (and removes) the object so
+that the answer says whether reading works. The object must be on the
+machine ng runs on: with `--server` to another machine the name does
+not exist there and the transmission fails.
+
 ## Tests
 
 - `internal/kitty`: the exact byte sequences `_kitty.lua` writes, split

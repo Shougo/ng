@@ -11,7 +11,8 @@
 // also receives queries and notifications meant for real terminals.
 //
 // Supported: transmission of PNG (f=100) and raw RGB/RGBA (f=24, f=32)
-// data, directly (t=d) and in chunks (m=1); a=t, a=T, a=p, a=d (d=a/A,
+// data, directly (t=d) and in chunks (m=1), or in a POSIX shared memory
+// object (t=s, with S and O; the object is removed once read); a=t, a=T, a=p, a=d (d=a/A,
 // i/I), a=q. Placements are kept in cell coordinates and move with the
 // text when the grid scrolls, as in kitty. Virtual placements (U=1) are
 // shown where the grid holds Unicode placeholder cells (see
@@ -22,6 +23,7 @@ package kitty
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -212,7 +214,10 @@ func (t *Terminal) graphics(body []byte) {
 	quiet := num(c, "q")
 	switch action {
 	case "t", "T":
-		if c["m"] == "1" {
+		// Only direct data comes in chunks: a shared memory object is
+		// complete in one command, even with m=1 (mpv's kitty output sets
+		// it on every frame, and kitty ignores it).
+		if c["m"] == "1" && direct(c) {
 			t.loading, t.loadControl, t.loadQuiet = true, c, quiet
 			t.loadData = slices.Clone(payload)
 			return
@@ -224,7 +229,17 @@ func (t *Terminal) graphics(body []byte) {
 		t.delete(c)
 	case "q":
 		// Neovim asks whether images are supported (vim.ui.img._supported).
-		// The data, if any, is not loaded: answering OK is enough.
+		// Direct data, if any, is not loaded: answering OK is enough. A
+		// shared memory object is read, which also removes it, as a client
+		// asks this way whether the terminal can read its objects.
+		if !direct(c) {
+			if _, err := decode(c, payload); err != nil {
+				if quiet < 2 {
+					t.respond(c, errorStatus(err))
+				}
+				return
+			}
+		}
 		if quiet < 1 {
 			t.respond(c, "OK")
 		}
@@ -236,7 +251,7 @@ func (t *Terminal) finishLoad(c map[string]string, payload []byte, quiet int) {
 	id := uint32(num(c, "i"))
 	if err != nil {
 		if quiet < 2 {
-			t.respond(c, "EINVAL:"+err.Error())
+			t.respond(c, errorStatus(err))
 		}
 		return
 	}
@@ -253,26 +268,26 @@ func (t *Terminal) finishLoad(c map[string]string, payload []byte, quiet int) {
 	}
 }
 
+// direct reports whether the data of a transmission is in its payload
+// (t=d).
+func direct(c map[string]string) bool { return c["t"] == "" || c["t"] == "d" }
+
+// errorStatus is the reply to a transmission that failed with err.
+func errorStatus(err error) string {
+	if errors.Is(err, errRead) {
+		return "EBADF:Failed to read image file" // kitty's words
+	}
+	return "EINVAL:" + err.Error()
+}
+
 func decode(c map[string]string, payload []byte) (image.Image, error) {
-	if m := c["t"]; m != "" && m != "d" {
-		return nil, fmt.Errorf("transmission medium %q not supported", m)
+	raw, err := load(c, payload)
+	if err != nil {
+		return nil, err
 	}
 	if o := c["o"]; o != "" {
 		return nil, fmt.Errorf("compression %q not supported", o)
 	}
-	raw := make([]byte, base64.StdEncoding.DecodedLen(len(payload)))
-	n, err := base64.StdEncoding.Decode(raw, bytes.TrimRight(payload, "\r\n"))
-	if err != nil {
-		// Some writers drop the padding: without it, the data may be a
-		// byte longer than StdEncoding.DecodedLen has room for.
-		p := bytes.TrimRight(payload, "=\r\n")
-		raw = make([]byte, base64.RawStdEncoding.DecodedLen(len(p)))
-		n, err = base64.RawStdEncoding.Decode(raw, p)
-		if err != nil {
-			return nil, err
-		}
-	}
-	raw = raw[:n]
 	switch f := num(c, "f"); f {
 	case 0, 32, 24:
 		if f == 0 {
@@ -298,6 +313,56 @@ func decode(c map[string]string, payload []byte) (image.Image, error) {
 	default:
 		return nil, fmt.Errorf("format %d not supported", f)
 	}
+}
+
+// load returns the image data of a transmission: the payload itself
+// (t=d) or what the shared memory object it names holds (t=s).
+func load(c map[string]string, payload []byte) ([]byte, error) {
+	if direct(c) {
+		return decodeBase64(payload)
+	}
+	if m := c["t"]; m != "s" {
+		return nil, fmt.Errorf("transmission medium %q not supported", m)
+	}
+	name, err := shmName(payload)
+	if err != nil {
+		return nil, err
+	}
+	return readShm(name, num(c, "S"), num(c, "O"), readLimit(c))
+}
+
+// readLimit is how much of a file or shared memory object is worth
+// reading: the size of raw data, or kitty's limit for anything else
+// (PNG).
+func readLimit(c map[string]string) int {
+	bpp := 0
+	switch num(c, "f") {
+	case 0, 32:
+		bpp = 4
+	case 24:
+		bpp = 3
+	}
+	w, h := num(c, "s"), num(c, "v")
+	if bpp == 0 || c["o"] != "" || w <= 0 || h <= 0 || w > maxShmRead || h > maxShmRead {
+		return maxShmRead
+	}
+	return min(w*h*bpp, maxShmRead)
+}
+
+func decodeBase64(payload []byte) ([]byte, error) {
+	raw := make([]byte, base64.StdEncoding.DecodedLen(len(payload)))
+	n, err := base64.StdEncoding.Decode(raw, bytes.TrimRight(payload, "\r\n"))
+	if err != nil {
+		// Some writers drop the padding: without it, the data may be a
+		// byte longer than StdEncoding.DecodedLen has room for.
+		p := bytes.TrimRight(payload, "=\r\n")
+		raw = make([]byte, base64.RawStdEncoding.DecodedLen(len(p)))
+		n, err = base64.RawStdEncoding.Decode(raw, p)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return raw[:n], nil
 }
 
 // place puts image i at the cursor, replacing the placement with the same
