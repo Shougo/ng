@@ -113,6 +113,12 @@ bool ng_init(void) {
 #ifdef __linux__
 	SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11");
 #endif
+	// Use EGL on X11 too, not GLX. On an X server whose GLX offers no
+	// visual for the window, SDL_CreateWindow failed with "Couldn't
+	// find matching GLX visual"; Mesa's EGL draws on X11 without GLX at
+	// all. It is also the path that ng takes on Wayland. A
+	// SDL_VIDEO_FORCE_EGL=0 environment variable goes back to GLX.
+	SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1");
 	// ng draws the preedit text itself, in the grid with its own CJK
 	// rendering; the input method still draws its candidate window.
 	SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
@@ -141,9 +147,8 @@ int ng_wait(SDL_Event *e) { return SDL_WaitEvent(e) ? 1 : 0; }
 int ng_poll(SDL_Event *e) { return SDL_PollEvent(e) ? 1 : 0; }
 int ng_wait_timeout(SDL_Event *e, int ms) { return SDL_WaitEventTimeout(e, ms) ? 1 : 0; }
 
-// ng_preload_gl loads the OpenGL library before the window exists. On
-// Wayland this runs eglInitialize (SDL_EGL_LoadLibrary), the Mesa driver
-// start. The caller unloads it at exit.
+// ng_preload_gl loads the OpenGL library before the window exists. This
+// runs eglInitialize (SDL_EGL_LoadLibrary), the Mesa driver start. The caller unloads it at exit.
 bool ng_preload_gl(void) {
 	return SDL_GL_LoadLibrary(NULL);
 }
