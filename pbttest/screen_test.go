@@ -130,6 +130,30 @@ func check(sn snapshot, g grid) error {
 	return nil
 }
 
+// redraw sends ev to s and returns the snapshot after it, or an error if
+// the event failed or a row whose cells changed is missing from TakeDirty:
+// such a row would not be drawn again and the window would show stale
+// text. A change of size must redraw every row.
+func redraw(s *screen.Screen, ev []any) any {
+	s.TakeDirty()
+	before := snap(s)
+	if _, err := s.HandleRedraw([]any{ev}); err != nil {
+		return err
+	}
+	after := snap(s)
+	dirty := map[int]bool{}
+	for _, r := range s.TakeDirty() {
+		dirty[r] = true
+	}
+	for r := range after.h {
+		resized := after.w != before.w || after.h != before.h
+		if (resized || !slices.Equal(before.rows[r], after.rows[r])) && !dirty[r] {
+			return fmt.Errorf("row %d changed but is not dirty (dirty %v)", r, dirty)
+		}
+	}
+	return after
+}
+
 func event(name string, args ...any) []any {
 	ints := make([]any, len(args))
 	for i, a := range args {
@@ -161,10 +185,7 @@ func TestRedrawMatchesModel(t *testing.T) {
 				Name: name, Args: args,
 				Pre: func() bool { return g.w >= w && g.h >= h },
 				Run: func(pbt.Env) any {
-					if _, err := s.HandleRedraw([]any{ev}); err != nil {
-						return err
-					}
-					return snap(s)
+					return redraw(s, ev)
 				},
 				Post: func(_ pbt.Env, res any) error {
 					if err, ok := res.(error); ok {
