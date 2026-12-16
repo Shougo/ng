@@ -11,25 +11,31 @@ import (
 
 const wide = "字"
 
-// lineTexts writes texts from col on, as grid_line with one cell each.
+// lineTexts writes texts from col on, as grid_line with one cell each. A
+// double-width character of which the line overwrote only one half
+// becomes blank, as in a terminal.
 func (g grid) lineTexts(row, col int, texts []string) grid {
+	old := g.cells[row]
 	g = g.clone()
-	copy(g.cells[row][col:], texts)
+	r := g.cells[row]
+	copy(r[col:], texts)
+	if col > 0 && old[col] == "" {
+		r[col-1] = " "
+	}
+	if end := col + len(texts); end < len(r) && old[end] == "" {
+		r[end] = " "
+	}
 	return g
 }
 
 // wideLine draws the cells of a grid_line the way Neovim sends them: a
 // double-width character is followed by a cell with empty text (its right
-// half), and a line never starts or ends in the middle of one. If the
-// first cell is the right half of a character, the line starts one
-// column earlier; if the cell after the last one is a right half whose
-// left half the line overwrote, the line blanks it.
+// half). The line may start on the right half of a character or end on
+// its left half: Neovim sends such lines when it writes a float over the
+// grid one cell at a time (the command line of ui2 with cmdheight=0).
 func wideLine(t *pbt.T, g grid) (row, col int, texts []string) {
 	row = pbt.IntRange(0, g.h-1).Draw(t, "row")
 	col = pbt.IntRange(0, g.w-1).Draw(t, "col")
-	if g.cells[row][col] == "" {
-		col--
-	}
 	n := pbt.IntRange(1, g.w-col).Draw(t, "cells")
 	for len(texts) < n {
 		if col+len(texts)+2 <= g.w && pbt.SampledFrom([]bool{false, true}).Draw(t, "wide") {
@@ -37,9 +43,6 @@ func wideLine(t *pbt.T, g grid) (row, col int, texts []string) {
 		} else {
 			texts = append(texts, pbt.SampledFrom([]string{"a", "b"}).Draw(t, "text"))
 		}
-	}
-	if end := col + len(texts); end < g.w && g.cells[row][end] == "" {
-		texts = append(texts, " ")
 	}
 	return row, col, texts
 }

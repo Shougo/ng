@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Shougo/ng/internal/screen"
+	"github.com/Shougo/ng/internal/width"
 )
 
 // Neovim's own idea of the screen. ng's screen model must agree with it
@@ -142,4 +143,64 @@ func TestEditingMatchesNeovim(t *testing.T) {
 	h.matchesNvim("insert in a split")
 	h.input(":split<CR>:resize 3<CR>")
 	h.matchesNvim("horizontal split")
+}
+
+// With cmdheight=0 and a blended float, Neovim composes the command line
+// of ui2 over the text below it and writes one cell per key, so a cell
+// of the command line can cover one half of a double-width character
+// there. ng must blank the other half, as a terminal does: a right half
+// left behind made the cell before it double-width, and a left half
+// left behind was drawn over the next cell.
+func TestCmdheightZeroOverDoubleWidth(t *testing.T) {
+	h := start(t, 40, 6, false,
+		"--cmd", "set cmdheight=0 laststatus=0 winblend=20",
+		"-c", "lua vim.g.ui2_ok = pcall(function() require('vim._core.ui2').enable({}) end)")
+	var ok any
+	for range 100 {
+		var err error
+		if ok, err = h.nv.Call("nvim_get_var", "ui2_ok"); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if ok != true {
+		t.Skip("vim._core.ui2 is not available in this Neovim")
+	}
+	h.input(":call setline(1, map(range(1, 20), {_, v -> v .. '. 起動し直して'}))<CR>")
+	h.waitFor("text on the last row", func(s *screen.Screen) bool {
+		return strings.HasPrefix(row(s, 5), "6. 起動し直して")
+	})
+	typed := ""
+	for _, k := range []string{":", "c", "a", "l", "l", " ", "l"} {
+		h.input(k)
+		typed += k
+		h.waitFor("cursor after "+typed, func(s *screen.Screen) bool {
+			return s.CursorRow == 5 && s.CursorCol == len(typed)
+		})
+		h.mu.Lock()
+		err := halvesPaired(h.scr, 5)
+		h.mu.Unlock()
+		if err != "" {
+			t.Fatalf("after %q: %s", typed, err)
+		}
+	}
+	h.input("<Esc>")
+}
+
+// halvesPaired reports a right half (a cell with empty text) that does
+// not follow a double-width character, or "".
+func halvesPaired(s *screen.Screen, r int) string {
+	for c := range s.Width {
+		if s.Cell(r, c).Text != "" {
+			continue
+		}
+		if c == 0 {
+			return "right half at column 0"
+		}
+		left := []rune(s.Cell(r, c-1).Text)
+		if len(left) == 0 || width.Rune(left[0], false) != 2 {
+			return fmt.Sprintf("right half at column %d after %q", c, s.Cell(r, c-1).Text)
+		}
+	}
+	return ""
 }

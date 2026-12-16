@@ -76,6 +76,41 @@ func TestWideCharacters(t *testing.T) {
 	}
 }
 
+// With cmdheight=0, Neovim writes the command line of ui2 (a float) over
+// the text below it one character at a time, so a grid_line can cover
+// only one half of a double-width character. The events are the ones
+// Neovim 0.13 sends for ":call l" over "5. 起動し". The cut character must
+// become blank, as in a terminal, and not overlap the next cell.
+func TestLineOverHalfOfWideCharacter(t *testing.T) {
+	s := New(9, 1)
+	apply(t, s, ev("grid_line", line(0, 0, cell(":"), cell("."), cell(" "),
+		cell("起"), cell(""), cell("動"), cell(""), cell("し"), cell(""))))
+	steps := []struct {
+		col        int64
+		text, want string
+		widths     []int
+	}{
+		{1, "c", ":c 起動し", nil},
+		{2, "a", ":ca起動し", nil},
+		// Over the left half of 起: its right half is blanked.
+		{3, "l", ":cal 動し", []int{1, 1, 1, 1, 1, 2, 0, 2, 0}},
+		{4, "l", ":call動し", nil},
+		// Over the right half of 動: its left half is blanked.
+		{6, "l", ":call lし", []int{1, 1, 1, 1, 1, 1, 1, 2, 0}},
+	}
+	for _, st := range steps {
+		apply(t, s, ev("grid_line", line(0, st.col, cell(st.text))))
+		if got := s.Dump(); got != st.want+"\n" {
+			t.Errorf("after %q at %d: dump %q, want %q", st.text, st.col, got, st.want)
+		}
+		for col, w := range st.widths {
+			if got := s.CellWidth(0, col); got != w {
+				t.Errorf("after %q at %d: CellWidth(0,%d)=%d want %d", st.text, st.col, col, got, w)
+			}
+		}
+	}
+}
+
 // The case that breaks neovim-qt: SKK conversion replaces "▽かんじ" with
 // "漢字", shifting where every double-width character starts. The whole row
 // must be reported dirty so the renderer repaints it in one go.

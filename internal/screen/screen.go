@@ -417,6 +417,10 @@ func (s *Screen) gridLine(args []any) error {
 		return nil
 	}
 	r := s.cells[row]
+	start := col
+	// Whether the line starts on the right half of a double-width
+	// character, before it is overwritten.
+	startsInside := start > 0 && start < s.Width && r[start].Text == ""
 	hl := 0
 	for _, c := range cells {
 		cell, _ := c.([]any)
@@ -436,8 +440,29 @@ func (s *Screen) gridLine(args []any) error {
 			col++
 		}
 	}
+	s.splitWide(r, start, col, startsInside)
 	s.dirty[row] = true
 	return nil
+}
+
+// splitWide blanks the halves of double-width characters that a grid_line
+// over columns [start, end) cut in two, as a terminal does when it prints
+// over one half of a character. Neovim sends such lines when it composes
+// a float over the grid: with cmdheight=0, the command line of ui2 (a
+// float) is written one character at a time over the text below it.
+// Without this, the left half kept its character and was drawn over the
+// next cell, and a right half without its left one made the cell before
+// it double-width.
+func (s *Screen) splitWide(r []Cell, start, end int, startsInside bool) {
+	if end <= start {
+		return
+	}
+	if startsInside && r[start].Text != "" {
+		r[start-1].Text = " "
+	}
+	if end < s.Width && r[end].Text == "" {
+		r[end].Text = " "
+	}
 }
 
 func (s *Screen) gridScroll(top, bot, left, right, rows int) {
