@@ -148,7 +148,7 @@ is an ambiguous width character): with "double", give it one cell with
   not supported (ng shows a warning when started with one). When Neovim
   releases a new minor version, ng follows it.
 - SDL3, FreeType, fontconfig
-- Go 1.24 or later to build
+- Go 1.25 or later to build
 
 Install the libraries, then build with `go install`:
 
