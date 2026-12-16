@@ -143,6 +143,23 @@ func TestScrollRegionColumns(t *testing.T) {
 	}
 }
 
+// Neovim does not send empty or inside-out regions; they must not panic.
+func TestEmptyScrollRegionIsIgnored(t *testing.T) {
+	s := New(4, 3)
+	apply(t, s, ev("grid_line", line(0, 0, cell("1", 0, 4))),
+		ev("grid_line", line(1, 0, cell("2", 0, 4))))
+	s.TakeDirty()
+	apply(t, s,
+		ev("grid_scroll", []any{int64(1), int64(0), int64(3), int64(3), int64(1), int64(1), int64(0)}),
+		ev("grid_scroll", []any{int64(1), int64(2), int64(0), int64(0), int64(4), int64(1), int64(0)}))
+	if got := s.Dump(); got != "1111\n2222\n\n" {
+		t.Errorf("dump %q", got)
+	}
+	if got := s.TakeDirty(); len(got) != 0 {
+		t.Errorf("dirty %v", got)
+	}
+}
+
 func TestResizeClearAndCursor(t *testing.T) {
 	s := New(4, 2)
 	apply(t, s, ev("grid_line", line(0, 0, cell("a"), cell("b"))),
@@ -166,6 +183,7 @@ func TestResizeClearAndCursor(t *testing.T) {
 func TestOutOfRangeLineIsIgnored(t *testing.T) {
 	s := New(3, 1)
 	apply(t, s, ev("grid_line", line(5, 0, cell("x"))),
+		ev("grid_line", line(0, -1, cell("x"))),
 		ev("grid_line", line(0, 2, cell("y", 0, 10))))
 	if s.Dump() != "  y\n" {
 		t.Errorf("dump %q", s.Dump())

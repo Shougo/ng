@@ -413,7 +413,7 @@ func (s *Screen) gridLine(args []any) error {
 	}
 	row, col := argInt(args, 1), argInt(args, 2)
 	cells, _ := args[3].([]any)
-	if row < 0 || row >= s.Height {
+	if row < 0 || row >= s.Height || col < 0 {
 		return nil
 	}
 	r := s.cells[row]
@@ -443,6 +443,9 @@ func (s *Screen) gridLine(args []any) error {
 func (s *Screen) gridScroll(top, bot, left, right, rows int) {
 	top, bot = clamp(top, 0, s.Height), clamp(bot, 0, s.Height)
 	left, right = clamp(left, 0, s.Width), clamp(right, 0, s.Width)
+	if top >= bot || left >= right {
+		return
+	}
 	if rows > 0 {
 		for r := top; r < bot-rows; r++ {
 			copy(s.cells[r][left:right], s.cells[r+rows][left:right])

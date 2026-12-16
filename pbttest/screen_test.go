@@ -218,3 +218,45 @@ func TestRedrawMatchesModel(t *testing.T) {
 		prog.RunSequential(t)
 	})
 }
+
+// TestRedrawOutOfSpecDoesNotPanic sends events with positions Neovim
+// would not send: negative, past the edge, regions turned inside out. The
+// screen must not panic and must keep its invariants; what it shows is
+// not checked.
+func TestRedrawOutOfSpecDoesNotPanic(t *testing.T) {
+	n := pbt.IntRange(-3, maxWidth+3)
+	pos := pbt.Custom("event", func(t *pbt.T) []any {
+		switch pbt.IntRange(0, 3).Draw(t, "kind") {
+		case 0:
+			return event("grid_resize", 1, n.Draw(t, "width"), n.Draw(t, "height"))
+		case 1:
+			return event("grid_line", 1, n.Draw(t, "row"), n.Draw(t, "col"),
+				[]any{[]any{"a", int64(0), int64(n.Draw(t, "repeat"))}}, false)
+		case 2:
+			return event("grid_scroll", 1, n.Draw(t, "top"), n.Draw(t, "bot"),
+				n.Draw(t, "left"), n.Draw(t, "right"), n.Draw(t, "rows"), 0)
+		default:
+			return event("grid_cursor_goto", 1, n.Draw(t, "row"), n.Draw(t, "col"))
+		}
+	})
+	pbt.Check(t, pbt.ForAll(pbt.SliceOf(pos), func(t *pbt.T, events [][]any) {
+		s := screen.New(maxWidth/2, maxHeight/2)
+		for i, ev := range events {
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Fatalf("event %d %v: panic: %v", i, ev, r)
+					}
+				}()
+				if _, err := s.HandleRedraw([]any{ev}); err != nil {
+					t.Fatalf("event %d %v: %v", i, ev, err)
+				}
+			}()
+			sn := snap(s)
+			g := grid{w: sn.w, h: sn.h, cells: sn.rows, row: sn.row, col: sn.col}
+			if err := check(sn, g); err != nil {
+				t.Fatalf("event %d %v: %v", i, ev, err)
+			}
+		}
+	}))
+}
