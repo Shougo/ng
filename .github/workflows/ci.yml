@@ -48,6 +48,12 @@ jobs:
       - name: Unit tests
         run: go test -race ./...
 
+      # pbttest is a module of its own (ng has no dependencies; pbt is
+      # needed only there), so "./..." above does not reach it.
+      - name: Property-based tests
+        working-directory: pbttest
+        run: go vet ./... && go test -race ./...
+
       - name: Integration tests
         env:
           NG_TEST_NVIM: /opt/nvim-linux-x86_64/bin/nvim
