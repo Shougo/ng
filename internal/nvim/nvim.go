@@ -281,10 +281,21 @@ const UIEnterNotification = "ng_ui_enter"
 
 // uiEnterLua expects ng's channel id in the variable chan. (Lua cannot
 // find it itself: nvim_get_api_info is a remote-only function.)
+//
+// On attaching to a running server, Neovim fires UIEnter right after the
+// one flush of nvim_ui_attach, and since 0.14-dev (neovim ae55338d0) nothing
+// else follows when the server is idle: ng would never see the flush it
+// shows its window at. Setting 'guicursor' to itself queues a
+// mode_info_set, which Neovim flushes after the notification. It changes
+// nothing on screen, unlike a redraw, which would clear a message at the
+// hit-enter prompt; noautocmd keeps OptionSet from firing.
 const uiEnterLua = `
 vim.api.nvim_create_autocmd('UIEnter', {
   once = true,
-  callback = function() vim.rpcnotify(chan, '` + UIEnterNotification + `') end,
+  callback = function()
+    vim.rpcnotify(chan, '` + UIEnterNotification + `')
+    vim.cmd('noautocmd let &guicursor = &guicursor')
+  end,
 })`
 
 // SetSizeNotification is sent to ng when the user sets 'lines' or
