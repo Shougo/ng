@@ -70,15 +70,15 @@ func (a *App) timers() {
 		a.paintDirty()
 		a.present()
 	}
-	if !a.settleAt.IsZero() && !time.Now().Before(a.settleAt) {
+	if due(a.settleAt) {
 		a.settle()
 		a.present()
 	}
-	if !a.dragAt.IsZero() && !time.Now().Before(a.dragAt) {
+	if due(a.dragAt) {
 		a.repeatDrag()
 	}
-	if len(a.refreshAt) > 0 && !time.Now().Before(a.refreshAt[0]) {
-		for len(a.refreshAt) > 0 && !time.Now().Before(a.refreshAt[0]) {
+	if due(a.nextRefresh()) {
+		for due(a.nextRefresh()) {
 			a.refreshAt = a.refreshAt[1:]
 		}
 		a.tracef(time.Now(), "refresh after resize")
@@ -88,27 +88,48 @@ func (a *App) timers() {
 	}
 }
 
+// nextRefresh is when to repaint after a size change, zero if not at all.
+func (a *App) nextRefresh() time.Time {
+	if len(a.refreshAt) == 0 {
+		return time.Time{}
+	}
+	return a.refreshAt[0]
+}
+
+// due reports whether the timer t has run out. A zero t is not set.
+func due(t time.Time) bool { return !t.IsZero() && !time.Now().Before(t) }
+
+// earliest returns the first of the timers that are set, or zero.
+func earliest(timers ...time.Time) time.Time {
+	var next time.Time
+	for _, t := range timers {
+		if !t.IsZero() && (next.IsZero() || t.Before(next)) {
+			next = t
+		}
+	}
+	return next
+}
+
+// waitUntil waits for the next event into ev, but not past t. It reports
+// whether there was one.
+func waitUntil(ev *C.SDL_Event, t time.Time) bool {
+	ms := max(1, int(time.Until(t)/time.Millisecond)+1)
+	return C.ng_wait_timeout(ev, C.int(ms)) != 0
+}
+
 // wait waits for the next event into ev, or until the next timer is due
 // (got == false).
 func (a *App) wait(ev *C.SDL_Event) (got bool, err error) {
-	switch {
-	case !a.shown:
+	if !a.shown {
 		// Wake up regularly while hidden, for the timeout in timers.
 		return C.ng_wait_timeout(ev, 50) != 0, nil
-	case len(a.refreshAt) > 0 || !a.settleAt.IsZero() || !a.dragAt.IsZero():
-		next := a.settleAt
-		if len(a.refreshAt) > 0 && (next.IsZero() || a.refreshAt[0].Before(next)) {
-			next = a.refreshAt[0]
-		}
-		if !a.dragAt.IsZero() && (next.IsZero() || a.dragAt.Before(next)) {
-			next = a.dragAt
-		}
-		ms := max(1, int(time.Until(next)/time.Millisecond)+1)
-		return C.ng_wait_timeout(ev, C.int(ms)) != 0, nil
-	case a.scr.Busy && !a.busySince.IsZero() && !a.busyHidesCursor(time.Now()):
+	}
+	if next := earliest(a.settleAt, a.dragAt, a.nextRefresh()); !next.IsZero() {
+		return waitUntil(ev, next), nil
+	}
+	if a.scr.Busy && !a.busySince.IsZero() && !a.busyHidesCursor(time.Now()) {
 		// Busy, cursor still shown: wake up when it is to be hidden.
-		ms := max(1, int(time.Until(a.busySince.Add(busyDelay))/time.Millisecond)+1)
-		got = C.ng_wait_timeout(ev, C.int(ms)) != 0
+		got = waitUntil(ev, a.busySince.Add(busyDelay))
 		if !got && a.busyHidesCursor(time.Now()) {
 			a.drawn = true
 		}
