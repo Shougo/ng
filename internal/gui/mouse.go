@@ -11,19 +11,30 @@ import (
 	"github.com/Shougo/ng/internal/input"
 )
 
+// pointer is what ng remembers of the mouse between events.
+type pointer struct {
+	button         string      // the button held down, "" if none
+	hidden         bool        // hidden while typing ('mousehide')
+	row, col       int         // the cell last seen under it, or last sent for a drag
+	wheelX, wheelY input.Wheel // fractions of a wheel step not sent yet
+	dragX, dragY   float32     // where it was in the last drag, window coordinates
+	dragAt         time.Time   // when to send the drag again (zero: not outside the grid)
+	dragShift      bool        // the next repeated drag is one column over; see repeatDrag
+}
+
 // hideMouse hides the mouse pointer when a key is typed, if 'mousehide' is
 // set (on by default), as GVim does. Using the mouse shows it again.
 func (a *App) hideMouse() {
-	if !a.mouseHidden && a.scr.OptionBool("mousehide") {
-		a.mouseHidden = bool(C.SDL_HideCursor())
+	if !a.pointer.hidden && a.scr.OptionBool("mousehide") {
+		a.pointer.hidden = bool(C.SDL_HideCursor())
 	}
 }
 
 // showMouse shows the pointer hidden by hideMouse.
 func (a *App) showMouse() {
-	if a.mouseHidden {
+	if a.pointer.hidden {
 		C.SDL_ShowCursor()
-		a.mouseHidden = false
+		a.pointer.hidden = false
 	}
 }
 
@@ -53,25 +64,25 @@ func (a *App) mouse(e event) {
 			return
 		}
 		row, col := a.cellAt(e.x, e.y)
-		a.mouseRow, a.mouseCol = row, col
+		a.pointer.row, a.pointer.col = row, col
 		if e.typ == C.SDL_EVENT_MOUSE_BUTTON_DOWN {
-			a.mouseButton = name
+			a.pointer.button = name
 			a.nv.InputMouse(name, "press", mod, row, col)
 		} else {
-			a.mouseButton = ""
-			a.dragAt = time.Time{}
+			a.pointer.button = ""
+			a.pointer.dragAt = time.Time{}
 			a.nv.InputMouse(name, "release", mod, row, col)
 		}
 	case C.SDL_EVENT_MOUSE_MOTION:
-		if a.mouseButton != "" {
+		if a.pointer.button != "" {
 			a.drag(e.x, e.y, mod)
 			return
 		}
-		a.mouseRow, a.mouseCol = a.cellAt(e.x, e.y)
+		a.pointer.row, a.pointer.col = a.cellAt(e.x, e.y)
 	case C.SDL_EVENT_MOUSE_WHEEL:
 		row, col := a.cellAt(e.x, e.y)
-		a.wheel(a.wheelY.Add(float64(e.wheelY)), false, mod, row, col)
-		a.wheel(a.wheelX.Add(float64(e.wheelX)), true, mod, row, col)
+		a.wheel(a.pointer.wheelY.Add(float64(e.wheelY)), false, mod, row, col)
+		a.wheel(a.pointer.wheelX.Add(float64(e.wheelX)), true, mod, row, col)
 	}
 }
 
@@ -90,17 +101,17 @@ func (a *App) dragCell(x, y float32) (row, col int, offshoot float64) {
 // and, while the pointer is above or below the grid, has repeatDrag send
 // it again so that holding it there keeps scrolling the selection.
 func (a *App) drag(x, y float32, mod string) {
-	a.dragX, a.dragY = x, y
+	a.pointer.dragX, a.pointer.dragY = x, y
 	row, col, offshoot := a.dragCell(x, y)
-	if row != a.mouseRow || col != a.mouseCol {
-		a.mouseRow, a.mouseCol = row, col
-		a.nv.InputMouse(a.mouseButton, "drag", mod, row, col)
+	if row != a.pointer.row || col != a.pointer.col {
+		a.pointer.row, a.pointer.col = row, col
+		a.nv.InputMouse(a.pointer.button, "drag", mod, row, col)
 	}
 	switch {
 	case offshoot == 0:
-		a.dragAt = time.Time{}
-	case a.dragAt.IsZero():
-		a.dragAt = time.Now().Add(input.DragRepeatDelay(offshoot))
+		a.pointer.dragAt = time.Time{}
+	case a.pointer.dragAt.IsZero():
+		a.pointer.dragAt = time.Now().Add(input.DragRepeatDelay(offshoot))
 	}
 }
 
@@ -109,29 +120,29 @@ func (a *App) drag(x, y float32, mod string) {
 // drag to the cell of the previous one, so every other one is a column
 // over, as GVim does (gui_gtk_x11.c motion_repeat_timer_cb).
 func (a *App) repeatDrag() {
-	a.dragAt = time.Time{}
-	if a.mouseButton == "" || !a.scr.MouseEnabled || C.SDL_GetMouseState(nil, nil) == 0 {
+	a.pointer.dragAt = time.Time{}
+	if a.pointer.button == "" || !a.scr.MouseEnabled || C.SDL_GetMouseState(nil, nil) == 0 {
 		return // released where ng did not see it, or the mouse is off
 	}
-	row, col, offshoot := a.dragCell(a.dragX, a.dragY)
+	row, col, offshoot := a.dragCell(a.pointer.dragX, a.pointer.dragY)
 	if offshoot == 0 {
 		return
 	}
-	a.dragShift = !a.dragShift
-	if a.dragShift {
+	a.pointer.dragShift = !a.pointer.dragShift
+	if a.pointer.dragShift {
 		if col+1 < a.scr.Width {
 			col++
 		} else {
 			col--
 		}
 	}
-	a.mouseRow, a.mouseCol = row, col
+	a.pointer.row, a.pointer.col = row, col
 	mod := input.MouseModifier(mods(uint16(C.SDL_GetModState())))
 	if a.trace != nil {
-		a.tracef(time.Now(), "drag    repeat %s at %d,%d offshoot=%.0f", a.mouseButton, row, col, offshoot)
+		a.tracef(time.Now(), "drag    repeat %s at %d,%d offshoot=%.0f", a.pointer.button, row, col, offshoot)
 	}
-	a.nv.InputMouse(a.mouseButton, "drag", mod, row, col)
-	a.dragAt = time.Now().Add(input.DragRepeatDelay(offshoot))
+	a.nv.InputMouse(a.pointer.button, "drag", mod, row, col)
+	a.pointer.dragAt = time.Now().Add(input.DragRepeatDelay(offshoot))
 }
 
 // wheel sends ticks whole wheel steps along one axis, one event each.

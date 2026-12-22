@@ -22,7 +22,6 @@ import (
 	"github.com/Shougo/ng/internal/drirc"
 	"github.com/Shougo/ng/internal/font"
 	"github.com/Shougo/ng/internal/glr"
-	"github.com/Shougo/ng/internal/input"
 	"github.com/Shougo/ng/internal/latency"
 	"github.com/Shougo/ng/internal/nvim"
 	"github.com/Shougo/ng/internal/paint"
@@ -53,69 +52,65 @@ type Connector func(onNotify rpc.NotificationHandler) (*nvim.Nvim, error)
 // App is the running GUI. All fields are owned by the main thread except
 // the redraw queue.
 type App struct {
-	nv  *nvim.Nvim
-	scr *screen.Screen
+	nv      *nvim.Nvim
+	scr     *screen.Screen
+	restart *nvim.Restart  // :restart is in progress
+	vars    map[string]any // g:ng_* variables
 
 	win *C.SDL_Window
 	glc C.SDL_GLContext
-	// gl draws the window (see render.go).
+
+	// Drawing (render.go, images.go).
 	gl        *glr.Renderer
 	screenTex *glr.Texture
 	atlasTex  *glr.Texture
 	packer    *atlas.Packer
 	glyphs    map[*font.Glyph]rect
 	upload    []byte
+	fonts     *font.Set
+	fontKey   string
+	imageTex  map[uint32]imageTexture // vim.ui.img images
+	drawn     bool                    // painted since the last present
+	busySince time.Time               // when Neovim last became busy, zero when it is not
 
-	fonts      *font.Set
-	fontKey    string
-	pixW, pixH int
-	focused    bool
-	title      string
-	drawn      bool // painted since the last present
-	preedit    paint.Preedit
-	textInput  bool           // SDL text input (and so the input method) is on
-	vars       map[string]any // g:ng_* variables
-	imeArea    [5]int         // last area sent to SDL_SetTextInputArea
-	settleAt   time.Time      // when to fit the grid to the window, if set
-	refreshAt  []time.Time    // when to repaint again after a size change; see refreshAfterResize
-	reqW, reqH int            // window size last asked for, in pixels (0: none)
-	wmSized    bool           // the window manager overrides ng's window sizes
-	fitSentAt  time.Time      // when keepGridFitted last asked Neovim to resize
+	// Startup.
+	attached  bool
+	uiEntered bool // Neovim's UIEnter has fired: the config has run
+	flushed   bool // at least one complete screen has arrived
+	shown     bool // the window is visible
+	presented bool // the first frame is out
+	onShown   func()
 
-	attached     bool
-	uiEntered    bool // Neovim's UIEnter has fired: the config has run
-	flushed      bool // at least one complete screen has arrived
-	shown        bool // the window is visible
-	presented    bool
-	gridCols     int // grid size that fits the window
-	gridRows     int
-	suppressText bool
-	mouseButton  string
-	mouseHidden  bool // the pointer is hidden while typing ('mousehide')
-	mouseRow     int
-	mouseCol     int
-	wheelX       input.Wheel // fractions of a wheel step not sent yet
-	wheelY       input.Wheel
-	dragX, dragY float32   // where the pointer of a drag last was, window coordinates
-	dragAt       time.Time // when to send the drag again (zero: not outside the grid)
-	dragShift    bool      // the next repeated drag is one column over; see repeatDrag
+	// The window (window.go).
+	title              string
+	focused            bool
+	pixW, pixH         int
+	gridCols, gridRows int         // grid size that fits the window
+	reqW, reqH         int         // window size last asked for, in pixels (0: none)
+	wmSized            bool        // the window manager overrides ng's window sizes
+	settleAt           time.Time   // when to fit the grid to the window, if set
+	refreshAt          []time.Time // when to repaint again after a size change; see refreshAfterResize
+	fitSentAt          time.Time   // when keepGridFitted last asked Neovim to resize
 
+	// Input (events.go, ime.go, mouse.go).
+	pointer      pointer
+	textInput    bool // SDL text input (and so the input method) is on
+	suppressText bool // drop the next text event: its key was already sent
+	preedit      paint.Preedit
+	imeArea      [5]int // last area sent to SDL_SetTextInputArea
+
+	// --trace (trace.go).
 	trace      io.Writer
 	traceStart time.Time
-	onShown    func()
-	latency    latency.Recorder // keystroke to frame, for --trace
+	latency    latency.Recorder // keystroke to frame
 
+	// The queue from other goroutines, guarded by mu.
 	mu      sync.Mutex
 	batches []batch
 	ctl     []func() // work posted to the main thread
 	closed  bool
-	fatal   error
 
-	restart *nvim.Restart // :restart is in progress (main thread)
-
-	imageTex map[uint32]imageTexture // vim.ui.img images (main thread)
-
-	busySince time.Time // when Neovim last became busy, zero when it is not
+	fatal error // ends the loop
 }
 
 // New prepares an App for a connection that has not attached yet. Redraw

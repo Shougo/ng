@@ -74,7 +74,7 @@ func (a *App) timers() {
 		a.settle()
 		a.present()
 	}
-	if due(a.dragAt) {
+	if due(a.pointer.dragAt) {
 		a.repeatDrag()
 	}
 	if due(a.nextRefresh()) {
@@ -124,7 +124,7 @@ func (a *App) wait(ev *C.SDL_Event) (got bool, err error) {
 		// Wake up regularly while hidden, for the timeout in timers.
 		return C.ng_wait_timeout(ev, 50) != 0, nil
 	}
-	if next := earliest(a.settleAt, a.dragAt, a.nextRefresh()); !next.IsZero() {
+	if next := earliest(a.settleAt, a.pointer.dragAt, a.nextRefresh()); !next.IsZero() {
 		return waitUntil(ev, next), nil
 	}
 	if a.scr.Busy && !a.busySince.IsZero() && !a.busyHidesCursor(time.Now()) {
