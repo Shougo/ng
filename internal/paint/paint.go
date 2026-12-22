@@ -33,13 +33,20 @@ func Row(p Painter, s *screen.Screen, f *font.Set, row int) {
 	y := row * f.CellH
 	cells := s.Row(row)
 
+	// Neighbouring cells mostly have the same highlight, so both loops look
+	// it up again only where it changes.
+
 	// Backgrounds, merged into runs of equal color.
-	start := 0
-	_, runBG, _ := s.Colors(cells[0].HL)
+	start, hl := 0, cells[0].HL
+	_, runBG, _ := s.Colors(hl)
 	for col := 1; col <= len(cells); col++ {
 		var bg screen.Color
 		if col < len(cells) {
-			_, bg, _ = s.Colors(cells[col].HL)
+			if cells[col].HL == hl {
+				continue
+			}
+			hl = cells[col].HL
+			_, bg, _ = s.Colors(hl)
 			if bg == runBG {
 				continue
 			}
@@ -48,18 +55,24 @@ func Row(p Painter, s *screen.Screen, f *font.Set, row int) {
 		start, runBG = col, bg
 	}
 
+	hl = cells[0].HL
+	a := s.Attr(hl)
+	fg, _, _ := s.Colors(hl)
 	for col, c := range cells {
 		w := s.CellWidth(row, col)
 		if w == 0 {
 			continue
 		}
-		a := s.Attr(c.HL)
+		if c.HL != hl {
+			hl = c.HL
+			a = s.Attr(hl)
+			fg, _, _ = s.Colors(hl)
+		}
 		if a.Conceal || kitty.IsPlaceholder(c.Text) {
 			// A placeholder shows a tile of an image (Placeholders), not
 			// a glyph.
 			continue
 		}
-		fg, _, _ := s.Colors(c.HL)
 		x := col * f.CellW
 		if g := glyph(s, f, row, col, w, styleOf(a)); !g.Empty() {
 			p.DrawGlyph(g, x+g.X, y+g.Y, fg)
