@@ -148,7 +148,10 @@ func (a *App) Run(connect Connector, opt Options) error {
 	a.session(connect, cols, rows, func() { a.post(a.showWaiting) }, nil)
 	go font.Warmup()
 
-	if !C.ng_init() {
+	release := holdForks()
+	ok := bool(C.ng_init())
+	release()
+	if !ok {
 		return sdlError("SDL_Init")
 	}
 	defer C.SDL_Quit()
