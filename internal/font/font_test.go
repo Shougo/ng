@@ -78,6 +78,27 @@ func TestMetricsAndASCII(t *testing.T) {
 	}
 }
 
+// Glyph finds one-byte texts in an array instead of the map: the glyph must
+// be the map's, whatever was asked for before it.
+func TestASCIIGlyphsAreTheCachedOnes(t *testing.T) {
+	s := newTestSet(t)
+	for range 2 {
+		for style := range Style(4) {
+			for cells := 1; cells <= 2; cells++ {
+				for c := range 0x100 {
+					// Bytes from 0x80 on are not valid text; Neovim does
+					// not send them, but they must not be out of range.
+					text := string([]byte{byte(c)})
+					want := s.cached(glyphKey{text, style, cells, false})
+					if got := s.Glyph(text, style, cells); got != want {
+						t.Fatalf("Glyph(%q, %d, %d) is not the cached glyph", text, style, cells)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestStylesAreCachedSeparately(t *testing.T) {
 	s := newTestSet(t)
 	r := s.Glyph("M", 0, 1)
