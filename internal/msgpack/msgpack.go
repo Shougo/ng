@@ -428,7 +428,34 @@ func (d *Decoder) bytes(n int) ([]byte, error) {
 	return p, nil
 }
 
+// ascii are the one-character strings, ready as values: most of the
+// strings in a redraw are the text of one cell.
+var ascii = func() (a [0x80]any) {
+	for i := range a {
+		a[i] = string(rune(i))
+	}
+	return a
+}()
+
+// shortStr is the longest string read directly from the reader's buffer:
+// the size of the smallest bufio.Reader.
+const shortStr = 16
+
 func (d *Decoder) str(n int) (any, error) {
+	if n <= shortStr {
+		p, err := d.r.Peek(n)
+		if err != nil {
+			return nil, unexpected(err)
+		}
+		var v any
+		if n == 1 && p[0] < 0x80 {
+			v = ascii[p[0]]
+		} else {
+			v = string(p)
+		}
+		d.r.Discard(n)
+		return v, nil
+	}
 	p, err := d.bytes(n)
 	if err != nil {
 		return nil, err

@@ -1,7 +1,9 @@
 package msgpack
 
 import (
+	"bufio"
 	"bytes"
+	"io"
 	"math"
 	"reflect"
 	"strings"
@@ -138,6 +140,40 @@ func TestStream(t *testing.T) {
 		}
 		if !reflect.DeepEqual(v, []any{int64(i), "x"}) {
 			t.Errorf("message %d: %#v", i, v)
+		}
+	}
+}
+
+// Short strings are read without a copy and one-character ones are shared:
+// the values must be the bytes sent, for every length and byte, wherever
+// the string lies in the reader's buffer.
+func TestStrings(t *testing.T) {
+	var want []any
+	for c := range 0x100 {
+		want = append(want, string([]byte{byte(c)})) // from 0x80 on not UTF-8, but kept
+	}
+	for n := range 40 {
+		want = append(want, strings.Repeat("あb", n)[:n])
+	}
+	raw, err := Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{16, 17, 100, 64 * 1024} {
+		got, err := NewDecoder(bufio.NewReaderSize(bytes.NewReader(raw), size)).Decode()
+		if err != nil {
+			t.Fatalf("buffer of %d: %v", size, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("buffer of %d: got %q", size, got)
+		}
+	}
+	for _, n := range []int{1, 2, 16, 17} {
+		b, _ := Marshal(strings.Repeat("x", n))
+		for i := 1; i < len(b); i++ {
+			if _, err := Unmarshal(b[:i]); err != io.ErrUnexpectedEOF {
+				t.Errorf("%d of %d bytes: error %v, want %v", i, len(b), err, io.ErrUnexpectedEOF)
+			}
 		}
 	}
 }
