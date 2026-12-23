@@ -119,14 +119,15 @@ of the protocol Neovim uses: PNG and raw RGB(A) images sent directly,
 placing, moving and deleting them, the query that
 `vim.ui.img._supported()` makes, and the cell size query (CSI 16t).
 Plugins that write kitty graphics sequences with `nvim_ui_send()`
-themselves work too, within that part.
+themselves work too, within that part, and can also send images through
+POSIX shared memory (`t=s`) when ng runs on the same machine.
 
 Images behave like text: they are placed on cells, sized in cells
 (`width`, `height`), and move with the text when a window scrolls; an
 image scrolled out of its window is gone, like its text. Not yet
 supported: images below the text (negative `zindex` is drawn on top),
-and kitty features Neovim does not use (files, shared memory,
-compression, animation).
+and other kitty features Neovim does not use (files, compression,
+animation).
 
 Images can also be shown with kitty's Unicode placeholders: a virtual
 placement (`U=1`) is drawn at the cells whose text is U+10EEEE with
@@ -143,10 +144,10 @@ is an ambiguous width character): with "double", give it one cell with
 - Linux (X11 or Wayland, including xrdp sessions)
 - OpenGL 3.3: any GPU driver of the last decade, or Mesa's llvmpipe
   without a GPU
-- Neovim: the **latest stable release series** (currently 0.12) and
+- Neovim: the **latest stable release series** (currently 0.13) and
   **nightly**. These two are tested every day in CI; older versions are
-  not supported (ng shows a warning when started with one). When Neovim
-  releases a new minor version, ng follows it.
+  not supported (ng shows a warning when started with one older than
+  0.12). When Neovim releases a new minor version, ng follows it.
 - SDL3, FreeType, fontconfig
 - Go 1.25 or later to build
 
