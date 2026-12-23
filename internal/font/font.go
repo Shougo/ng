@@ -13,6 +13,8 @@
 // two). Glyph shrinks it into its cell and marks it Wide; Spill draws it
 // over two cells, the way terminals let it overflow, for use when the
 // next cell is blank.
+//
+// Braille patterns are drawn without a font, on an even grid (braille).
 package font
 
 /*
@@ -768,6 +770,9 @@ func (s *Set) render(text string, style Style, cells int, spill bool) *Glyph {
 	base, _ := utf8.DecodeRuneInString(text)
 	if base == utf8.RuneError || base == ' ' || text == "" {
 		return empty
+	}
+	if cells == 1 && isBraille(text) {
+		return s.braille(base)
 	}
 	f, primary := s.faceFor(base, style, cells, isEmoji(text))
 	if f == nil {

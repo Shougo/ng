@@ -455,6 +455,10 @@ into the next cell when that cell is blank (as in `<icon> name`), and
 shrinks it into its cell otherwise. The cursor on such an icon covers
 both cells.
 
+Braille patterns (U+2800 to U+28FF) are drawn without a font: programs
+use them as pixels, two by four in a cell, so ng puts their dots on an
+even grid that continues from cell to cell.
+
 Bold and italic use the font's own bold and italic faces. Fonts without
 them, as most Japanese fonts are, are emboldened or slanted (as
 fontconfig asks).
