@@ -190,6 +190,15 @@ The archive also holds the desktop entry and the icons (see below).
 `SHA256SUMS` lists the archives' checksums. ng does not provide
 distribution packages (deb, RPM).
 
+Releases after v0.18.5 are immutable and attested. With the
+[GitHub CLI](https://cli.github.com/), check that an archive is the one
+that was published, and that this repository's workflow built it:
+
+```sh
+gh release verify-asset <tag> ng-<tag>-linux-amd64.tar.gz --repo Shougo/ng
+gh attestation verify ng-<tag>-linux-amd64.tar.gz --repo Shougo/ng
+```
+
 ### Desktop entry and icon
 
 `go install` installs only the binary. To start ng from an application
