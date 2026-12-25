@@ -295,6 +295,9 @@ func decode(c map[string]string, payload []byte) (image.Image, error) {
 		}
 		w, h := num(c, "s"), num(c, "v")
 		bpp := f / 8
+		if tooLarge(w, h) {
+			return nil, errTooLarge
+		}
 		if w <= 0 || h <= 0 || len(raw) < w*h*bpp {
 			return nil, fmt.Errorf("raw image %dx%d needs %d bytes, got %d", w, h, w*h*bpp, len(raw))
 		}
@@ -309,10 +312,31 @@ func decode(c map[string]string, payload []byte) (image.Image, error) {
 		}
 		return img, nil
 	case 100:
+		// Decode allocates the whole image from the size in the header,
+		// before it reads any pixels.
+		conf, err := png.DecodeConfig(bytes.NewReader(raw))
+		if err != nil {
+			return nil, err
+		}
+		if tooLarge(conf.Width, conf.Height) {
+			return nil, errTooLarge
+		}
 		return png.Decode(bytes.NewReader(raw))
 	default:
 		return nil, fmt.Errorf("format %d not supported", f)
 	}
+}
+
+// maxPixels bounds the size of an image: kitty's limit on the data of one
+// image, in RGBA.
+const maxPixels = maxShmRead / 4
+
+var errTooLarge = fmt.Errorf("image larger than %d pixels", maxPixels)
+
+// tooLarge reports whether a w x h image has more than maxPixels, for any
+// w and h: their product may overflow.
+func tooLarge(w, h int) bool {
+	return w > maxPixels || h > maxPixels || w > 0 && h > 0 && w > maxPixels/h
 }
 
 // load returns the image data of a transmission: the payload itself

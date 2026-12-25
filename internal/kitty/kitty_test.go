@@ -3,7 +3,9 @@ package kitty
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -304,5 +306,29 @@ func TestUnpaddedPayload(t *testing.T) {
 	}
 	if r, g, b, a := img.At(0, 0).RGBA(); r != 0xffff || g != 0 || b != 0 || a != 0xffff {
 		t.Errorf("pixel %x %x %x %x", r, g, b, a)
+	}
+}
+
+// A size that no data could fill is refused before anything of that size
+// is allocated. The product of the first two overflows to 0, which made
+// image.NewNRGBA panic.
+func TestTooLarge(t *testing.T) {
+	data := pngBytes(t, 1, 1)
+	// The header chunk starts at 12; the width and the height follow.
+	binary.BigEndian.PutUint32(data[16:], 1<<20)
+	binary.BigEndian.PutUint32(data[20:], 1<<20)
+	binary.BigEndian.PutUint32(data[29:], crc32.ChecksumIEEE(data[12:29]))
+	for _, c := range []struct{ control, payload string }{
+		{"s=4294967296,v=4294967296", ""},
+		{"f=24,s=2147483648,v=2147483648", ""},
+		{"s=99999999999999999999,v=2", ""},
+		{"f=100", base64.StdEncoding.EncodeToString(data)},
+	} {
+		term := New()
+		term.Feed([]byte(seq("a=t,i=1,"+c.control, c.payload)))
+		r := term.TakeResponses()
+		if len(r) != 1 || !strings.Contains(r[0], "EINVAL:image larger") || term.Image(1) != nil {
+			t.Errorf("%s: responses %q", c.control, r)
+		}
 	}
 }
