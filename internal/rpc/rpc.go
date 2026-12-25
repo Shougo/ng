@@ -40,8 +40,11 @@ type Client struct {
 	conn io.ReadWriteCloser
 	dec  *msgpack.Decoder
 
-	wmu sync.Mutex
-	enc *msgpack.Encoder
+	// Messages not written yet, guarded by wmu. See write.
+	wmu     sync.Mutex
+	out     []byte
+	writing bool  // flush is running
+	werr    error // the first write that failed
 
 	mu      sync.Mutex
 	nextID  uint32
@@ -65,7 +68,6 @@ func NewClient(conn io.ReadWriteCloser, onNotify NotificationHandler, onRequest 
 	return &Client{
 		conn:      conn,
 		dec:       msgpack.NewDecoder(conn),
-		enc:       msgpack.NewEncoder(conn),
 		pending:   make(map[uint32]chan response),
 		onNotify:  onNotify,
 		onRequest: onRequest,
@@ -207,10 +209,51 @@ func toError(v any) error {
 	return &Error{Message: fmt.Sprint(v)}
 }
 
+// write queues msg and returns without waiting for Neovim to read it.
+// While Neovim is busy (in a long Lua loop, say) it does not read its
+// socket, whose buffer holds fewer than 300 small messages: writing
+// directly blocked ng's main thread, and with it the window, after some
+// turns of the wheel.
 func (c *Client) write(msg []any) error {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
-	return c.enc.Encode(msg)
+	if c.werr != nil {
+		return c.werr
+	}
+	out, err := msgpack.Append(c.out, msg)
+	if err != nil {
+		return err // c.out is as it was
+	}
+	c.out = out
+	if !c.writing {
+		c.writing = true
+		go c.flush()
+	}
+	return nil
+}
+
+// flush writes the queued messages in order until there are none left.
+// If a write fails, Neovim is gone: later calls get the error. The
+// connection is left for Serve to close, once it has read what Neovim
+// sent last.
+func (c *Client) flush() {
+	var buf []byte
+	for {
+		c.wmu.Lock()
+		if len(c.out) == 0 {
+			c.writing = false
+			c.wmu.Unlock()
+			return
+		}
+		buf, c.out = c.out, buf[:0]
+		c.wmu.Unlock()
+		if _, err := c.conn.Write(buf); err != nil {
+			c.wmu.Lock()
+			c.werr, c.out, c.writing = err, nil, false
+			c.wmu.Unlock()
+			return
+		}
+	}
 }
 
 // Call invokes method and waits for the result.
@@ -241,7 +284,8 @@ func (c *Client) Call(method string, args ...any) (any, error) {
 	return r.result, r.err
 }
 
-// Notify sends a notification without waiting for a reply.
+// Notify sends a notification. It does not wait, not even for Neovim to
+// read it.
 func (c *Client) Notify(method string, args ...any) error {
 	c.mu.Lock()
 	closed := c.closed

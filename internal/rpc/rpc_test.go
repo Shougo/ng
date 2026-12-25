@@ -131,3 +131,36 @@ func TestPendingCallFailsOnClose(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// A Neovim that does not read (busy) must not block the caller, which is
+// ng's main thread, and gets every message in order once it reads.
+func TestNotifyDoesNotBlock(t *testing.T) {
+	ours, theirs := net.Pipe() // unbuffered: a write waits for a read
+	c := NewClient(ours, nil, nil)
+	t.Cleanup(func() { c.Close(); theirs.Close() })
+	const n = 1000
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		for i := range n {
+			if err := c.Notify("key", i); err != nil {
+				t.Errorf("Notify %d: %v", i, err)
+			}
+		}
+	}()
+	select {
+	case <-sent:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Notify blocked")
+	}
+	dec := msgpack.NewDecoder(theirs)
+	for i := range n {
+		v, err := dec.Decode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := v.([]any)[2].([]any)[0]; got != int64(i) {
+			t.Fatalf("message %d is %v", i, got)
+		}
+	}
+}
