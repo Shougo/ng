@@ -418,11 +418,15 @@ func (t *Terminal) delete(c map[string]string) {
 		d = "a"
 	}
 	free := d == strings.ToUpper(d)
+	// With an uppercase d, the images deleted placements belong to are
+	// freed too, unless they have others.
+	matched := map[uint32]bool{}
 	switch strings.ToLower(d) {
 	case "a": // all placements on screen: virtual ones are not on it
 		for k, p := range t.placements {
 			if !p.Virtual {
 				delete(t.placements, k)
+				matched[k.image] = true
 			}
 		}
 	case "i": // placements of image i (only placement p, if given)
@@ -430,27 +434,40 @@ func (t *Terminal) delete(c map[string]string) {
 		for k := range t.placements {
 			if k.image == id && (pid == 0 || k.placement == pid) {
 				delete(t.placements, k)
+				matched[id] = true
 			}
+		}
+		if pid == 0 {
+			matched[id] = true // also an image never placed
 		}
 	default:
 		return // other selectors (by cell, z, ...) are not used by Neovim
 	}
 	if free {
-		t.freeUnused()
+		t.freeUnused(matched)
 	}
 	t.changed = true
 }
 
-func (t *Terminal) freeUnused() {
-	used := map[uint32]bool{}
-	for k := range t.placements {
-		used[k.image] = true
-	}
-	for id := range t.images {
+// freeUnused frees those of the images ids that have no placement. Other
+// images without one stay: they may have been transmitted to be placed
+// later.
+func (t *Terminal) freeUnused(ids map[uint32]bool) {
+	used := t.placed()
+	for id := range ids {
 		if !used[id] {
 			delete(t.images, id)
 		}
 	}
+}
+
+// placed returns the ids of the images that have placements.
+func (t *Terminal) placed() map[uint32]bool {
+	ids := map[uint32]bool{}
+	for k := range t.placements {
+		ids[k.image] = true
+	}
+	return ids
 }
 
 func (t *Terminal) respond(c map[string]string, status string) {

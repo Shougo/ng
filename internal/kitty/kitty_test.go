@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -329,6 +330,37 @@ func TestTooLarge(t *testing.T) {
 		r := term.TakeResponses()
 		if len(r) != 1 || !strings.Contains(r[0], "EINVAL:image larger") || term.Image(1) != nil {
 			t.Errorf("%s: responses %q", c.control, r)
+		}
+	}
+}
+
+// rgba is a 1x1 raw image.
+var rgba = base64.StdEncoding.EncodeToString(make([]byte, 4))
+
+// d=I and d=A free the images whose placements they delete, not others
+// that were transmitted and are not placed yet.
+func TestDeleteFreesOnlyMatched(t *testing.T) {
+	for _, c := range []struct {
+		del  string
+		left []uint32
+	}{
+		{"d=I,i=2", []uint32{1, 3}},
+		{"d=I,i=1", []uint32{2, 3}},        // never placed
+		{"d=I,i=3,p=7", []uint32{1, 2, 3}}, // has another placement
+		{"d=A", []uint32{1}},
+		{"d=i,i=2", []uint32{1, 2, 3}},
+	} {
+		term := New()
+		feedAll(term, seq("a=t,i=1,s=1,v=1,q=2", rgba), seq("a=T,i=2,s=1,v=1,q=2", rgba),
+			seq("a=T,i=3,p=7,s=1,v=1,q=2", rgba), seq("a=p,i=3,p=8,q=2", ""), seq("a=d,"+c.del, ""))
+		var left []uint32
+		for id := uint32(1); id <= 3; id++ {
+			if term.Image(id) != nil {
+				left = append(left, id)
+			}
+		}
+		if !slices.Equal(left, c.left) {
+			t.Errorf("%s left images %v, want %v", c.del, left, c.left)
 		}
 	}
 }
