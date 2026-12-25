@@ -21,6 +21,10 @@ void ng_flatten(const SDL_Event *e, ng_event *o) {
 		// change characters.
 		o->typed = SDL_GetKeyFromScancode(e->key.scancode,
 			e->key.mod & (SDL_KMOD_SHIFT | SDL_KMOD_CAPS | SDL_KMOD_MODE), false);
+		// SDL_GetKeyFromScancode ignores hide_numpad (see ng_init), but
+		// the event's key does not.
+		if (o->typed & SDLK_SCANCODE_MASK)
+			o->typed = o->key;
 		o->repeat = e->key.repeat;
 		o->keyboard = e->key.which;
 		o->scancode = (int)e->key.scancode;
@@ -127,6 +131,12 @@ bool ng_init(void) {
 	// "confirm qall" twice, so the prompt showed twice and Cancel had to
 	// be answered twice. SDL_EVENT_QUIT still comes for signals.
 	SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+	// Report keypad keys as the digits and operators they type, or with
+	// NumLock off as Home, End, the arrows and so on. SDL's default names
+	// them SDLK_KP_*, which ng does not know: in Normal mode, where there
+	// are no text events, they did nothing. The other two are SDL's
+	// defaults.
+	SDL_SetHint(SDL_HINT_KEYCODE_OPTIONS, "hide_numpad,french_numbers,latin_letters");
 	if (!SDL_Init(SDL_INIT_VIDEO))
 		return false;
 	ng_wake_type = SDL_RegisterEvents(1);
