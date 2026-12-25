@@ -17,6 +17,10 @@ reaches UIs with the `stdout_tty` option as `ui_send` events:
 - `_supported()`: `a=q,i=<id>,s=1,v=1` without `q`, answered through
   `nvim_ui_term_event("termresponse", ...)` with `ESC _G i=<id>;OK ESC \`.
 
+Deleting with `d=i` keeps the image in the terminal, and `vim.ui.img`
+does not use its id again. Like kitty, ng frees the images that are not
+placed when all of them together exceed 320 MiB (as RGBA).
+
 So ng acts as a terminal that speaks this part of the protocol (package
 `kitty`) instead of using an ng-specific API: plugins written for kitty
 work unchanged, and changes to the Lua side keep working as long as the

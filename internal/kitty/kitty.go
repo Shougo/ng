@@ -266,6 +266,7 @@ func (t *Terminal) finishLoad(c map[string]string, payload []byte, quiet int) {
 		return // kitty assigns numbers (I=); Neovim always gives an id
 	}
 	t.images[id] = img
+	t.applyQuota(id)
 	t.changed = true
 	if quiet < 1 {
 		t.respond(c, "OK")
@@ -463,6 +464,31 @@ func (t *Terminal) freeUnused(ids map[uint32]bool) {
 	used := t.placed()
 	for id := range ids {
 		if !used[id] {
+			delete(t.images, id)
+		}
+	}
+}
+
+// storageQuota is how many bytes of images, as RGBA, are kept before
+// those not placed anywhere are freed (kitty's limit).
+var storageQuota = 320 << 20
+
+// applyQuota frees the images without a placement, except the new image
+// added, when all images together exceed storageQuota. vim.ui.img.del()
+// needs it: it deletes with d=i, which keeps the image, and never uses
+// that id again. Images on the screen are never freed.
+func (t *Terminal) applyQuota(added uint32) {
+	total := 0
+	for _, img := range t.images {
+		b := img.Bounds()
+		total += 4 * b.Dx() * b.Dy()
+	}
+	if total <= storageQuota {
+		return
+	}
+	used := t.placed()
+	for id := range t.images {
+		if id != added && !used[id] {
 			delete(t.images, id)
 		}
 	}

@@ -383,3 +383,25 @@ func TestInterruptedTransmission(t *testing.T) {
 		t.Error("the next image was not loaded")
 	}
 }
+
+// Deleted images (d=i, as vim.ui.img.del() sends) do not pile up.
+func TestStorageQuota(t *testing.T) {
+	defer func(q int) { storageQuota = q }(storageQuota)
+	storageQuota = 4 * 3 // three 1x1 images
+	term := New()
+	load := func(id int) { term.Feed([]byte(seq(fmt.Sprintf("a=t,i=%d,s=1,v=1,q=2", id), rgba))) }
+	load(1)
+	term.Feed([]byte(place(1, 5, 1, 1, "")))
+	load(2)
+	feedAll(term, place(2, 6, 1, 1, ""), seq("a=d,d=i,i=2", ""))
+	load(3)
+	if term.Image(2) == nil {
+		t.Error("image 2 freed within the quota")
+	}
+	load(4) // one too many
+	for id, want := range map[uint32]bool{1: true, 2: false, 3: false, 4: true} {
+		if got := term.Image(id) != nil; got != want {
+			t.Errorf("image %d kept = %v, want %v", id, got, want)
+		}
+	}
+}
