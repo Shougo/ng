@@ -471,6 +471,11 @@ Braille patterns (U+2800 to U+28FF) are drawn without a font: programs
 use them as pixels, two by four in a cell, so ng puts their dots on an
 even grid that continues from cell to cell.
 
+Box drawing characters, block elements (U+2500 to U+259F) and the
+Powerline separators (U+E0B0 to U+E0BF) are drawn without a font too, to
+the edges of the cell: borders have no gaps, whatever the font and
+'linespace'.
+
 Bold and italic use the font's own bold and italic faces. Fonts without
 them, as most Japanese fonts are, are emboldened or slanted (as
 fontconfig asks).

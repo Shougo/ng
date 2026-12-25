@@ -14,7 +14,9 @@
 // over two cells, the way terminals let it overflow, for use when the
 // next cell is blank.
 //
-// Braille patterns are drawn without a font, on an even grid (braille).
+// Braille patterns are drawn without a font, on an even grid (braille), and
+// so are box drawing characters, block elements and the Powerline separators
+// (box).
 package font
 
 /*
@@ -773,6 +775,9 @@ func (s *Set) render(text string, style Style, cells int, spill bool) *Glyph {
 	}
 	if cells == 1 && isBraille(text) {
 		return s.braille(base)
+	}
+	if g := s.box(base, cells*s.CellW); g != nil {
+		return g
 	}
 	f, primary := s.faceFor(base, style, cells, isEmoji(text))
 	if f == nil {
