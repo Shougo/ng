@@ -220,9 +220,8 @@ func (a *App) keyDown(e event) {
 	if k := specialKey(e.key); k != input.KeyNone {
 		if s := input.SpecialKey(k, m); s != "" {
 			a.nv.Input(s)
-			if m&(input.ModCtrl|input.ModAlt|input.ModSuper) != 0 {
-				a.suppressText = string(rune(e.typed))
-			}
+			// With Shift too: <S-Space> also types a space.
+			a.suppressText = string(rune(e.typed))
 		} else if k == input.KeySpace && !a.textInput {
 			a.nv.Input(" ") // no text input events while it is off
 		}

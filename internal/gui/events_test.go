@@ -14,6 +14,7 @@ import (
 
 // SDL's values: cgo is not available in test files.
 const (
+	kmodShift = 0x0001 // SDL_KMOD_LSHIFT
 	kmodCtrl  = 0x0040 // SDL_KMOD_LCTRL
 	kmodSuper = 0x0400 // SDL_KMOD_LGUI
 
@@ -52,6 +53,7 @@ func TestTextAfterChord(t *testing.T) {
 		want  []string
 	}{
 		{"its own text", press('a', kmodSuper), "a", []string{"<D-a>"}},
+		{"Shift+Space", press(' ', kmodShift), " ", []string{"<S-Space>"}},
 		{"text committed without a key event", press('f', kmodCtrl), "あ", []string{"<C-f>", "あ"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
