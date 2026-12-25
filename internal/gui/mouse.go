@@ -6,6 +6,7 @@ package gui
 import "C"
 
 import (
+	"slices"
 	"time"
 
 	"github.com/Shougo/ng/internal/input"
@@ -20,6 +21,43 @@ type pointer struct {
 	dragX, dragY   float32     // where it was in the last drag, window coordinates
 	dragAt         time.Time   // when to send the drag again (zero: not outside the grid)
 	dragShift      bool        // the next repeated drag is one column over; see repeatDrag
+}
+
+// buttons are the names Neovim gives the buttons, by SDL's numbers
+// (SDL_BUTTON_LEFT is 1).
+var buttons = [...]string{C.SDL_BUTTON_LEFT: "left", C.SDL_BUTTON_MIDDLE: "middle", C.SDL_BUTTON_RIGHT: "right"}
+
+func buttonName(n int) string {
+	if n < 0 || n >= len(buttons) {
+		return ""
+	}
+	return buttons[n]
+}
+
+// press records that button name went down and reports whether to tell
+// Neovim. While another button is held it is ignored, and so is its
+// release: Neovim has one button at a time, and ends a drag at the
+// release of any button. state is SDL's mask of the buttons that are
+// down, in case the release of the one held never came.
+func (p *pointer) press(name string, state uint32) bool {
+	if p.button != "" && p.button != name {
+		held := slices.Index(buttons[:], p.button)
+		if state&(1<<(held-1)) != 0 { // SDL_BUTTON_MASK
+			return false
+		}
+	}
+	p.button, p.dragAt = name, time.Time{}
+	return true
+}
+
+// release records that button name went up and reports whether it was the
+// one held.
+func (p *pointer) release(name string) bool {
+	if name == "" || p.button != name {
+		return false
+	}
+	p.button, p.dragAt = "", time.Time{}
+	return true
 }
 
 // hideMouse hides the mouse pointer when a key is typed, if 'mousehide' is
@@ -52,35 +90,30 @@ func (a *App) mouse(e event) {
 			// ('mouse' without the mode a click led to). Forget the
 			// button, or moving the pointer would drag once the mouse
 			// is on again.
-			a.pointer.button = ""
-			a.pointer.dragAt = time.Time{}
+			a.pointer.release(buttonName(e.button))
 		}
 		return
 	}
 	mod := input.MouseModifier(mods(uint16(C.SDL_GetModState())))
 	switch e.typ {
 	case C.SDL_EVENT_MOUSE_BUTTON_DOWN, C.SDL_EVENT_MOUSE_BUTTON_UP:
-		var name string
-		switch e.button {
-		case C.SDL_BUTTON_LEFT:
-			name = "left"
-		case C.SDL_BUTTON_MIDDLE:
-			name = "middle"
-		case C.SDL_BUTTON_RIGHT:
-			name = "right"
-		default:
+		name, action := buttonName(e.button), "press"
+		if name == "" {
 			return
+		}
+		if e.typ == C.SDL_EVENT_MOUSE_BUTTON_DOWN {
+			if !a.pointer.press(name, uint32(C.SDL_GetMouseState(nil, nil))) {
+				return
+			}
+		} else {
+			if !a.pointer.release(name) {
+				return
+			}
+			action = "release"
 		}
 		row, col := a.cellAt(e.x, e.y)
 		a.pointer.row, a.pointer.col = row, col
-		if e.typ == C.SDL_EVENT_MOUSE_BUTTON_DOWN {
-			a.pointer.button = name
-			a.nv.InputMouse(name, "press", mod, row, col)
-		} else {
-			a.pointer.button = ""
-			a.pointer.dragAt = time.Time{}
-			a.nv.InputMouse(name, "release", mod, row, col)
-		}
+		a.nv.InputMouse(name, action, mod, row, col)
 	case C.SDL_EVENT_MOUSE_MOTION:
 		if a.pointer.button != "" {
 			a.drag(e.x, e.y, mod)

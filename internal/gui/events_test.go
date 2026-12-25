@@ -93,3 +93,23 @@ func TestReleaseWithMouseOff(t *testing.T) {
 		t.Errorf("button %q still held, drag at %v", a.pointer.button, a.pointer.dragAt)
 	}
 }
+
+// A second button does not take over from, or end, the drag of the first.
+func TestSecondButton(t *testing.T) {
+	const left, right = 1, 4 // SDL_BUTTON_LMASK, SDL_BUTTON_RMASK
+	var p pointer
+	if !p.press("left", left) || p.press("right", left|right) || p.release("right") || p.button != "left" {
+		t.Fatalf("a second button during a drag: button %q", p.button)
+	}
+	if !p.release("left") || p.button != "" {
+		t.Fatalf("first button released: button %q", p.button)
+	}
+	if p.release("right") {
+		t.Error("release of a button whose press was ignored")
+	}
+	// The release of the left button never came.
+	p.button = "left"
+	if !p.press("right", right) || p.button != "right" {
+		t.Errorf("after a lost release: button %q", p.button)
+	}
+}
