@@ -177,3 +177,14 @@ func TestStrings(t *testing.T) {
 		}
 	}
 }
+
+// Neovim does not send these, but a decoder must not panic on them.
+func TestOddMapKeys(t *testing.T) {
+	v, err := Unmarshal([]byte{0x81, 0xc0, 0x01}) // {nil: 1}
+	if m, ok := v.(map[any]any); err != nil || !ok || m[nil] != int64(1) {
+		t.Errorf("nil key: %#v, %v", v, err)
+	}
+	if v, err := Unmarshal([]byte{0x81, 0x90, 0x01}); err == nil { // {[]: 1}
+		t.Errorf("array key: %#v, want an error", v)
+	}
+}

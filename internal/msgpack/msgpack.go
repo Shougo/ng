@@ -498,12 +498,12 @@ func (d *Decoder) mapN(n int) (any, error) {
 			continue
 		}
 		if other == nil {
-			other = make(map[any]any, n)
+			other = make(map[any]any, min(n, 4096))
 			for ks, kv := range m {
 				other[ks] = kv
 			}
 		}
-		if !reflect.TypeOf(k).Comparable() {
+		if k != nil && !reflect.TypeOf(k).Comparable() {
 			return nil, fmt.Errorf("msgpack: unhashable map key %T", k)
 		}
 		other[k] = v
