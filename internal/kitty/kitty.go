@@ -195,9 +195,16 @@ func (t *Terminal) graphics(body []byte) {
 		}
 	}
 
+	// A client interrupted in the middle of a transmission (Ctrl-C) never
+	// sends the rest. As in kitty, deleting gives the transmission up, and
+	// placing is not part of it.
+	if c["a"] == "d" {
+		t.loading, t.loadControl, t.loadData = false, nil, nil
+	}
+
 	// A continuation chunk carries only m (and perhaps q): it belongs to
 	// the transmission in progress.
-	if t.loading {
+	if t.loading && c["a"] != "p" {
 		t.loadData = append(t.loadData, payload...)
 		if c["m"] != "1" {
 			t.loading = false

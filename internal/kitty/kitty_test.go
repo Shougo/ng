@@ -364,3 +364,22 @@ func TestDeleteFreesOnlyMatched(t *testing.T) {
 		}
 	}
 }
+
+// Commands after a transmission that was cut short are not its data.
+func TestInterruptedTransmission(t *testing.T) {
+	term := New()
+	feedAll(term, seq("a=t,i=1,s=1,v=1,q=2", rgba),
+		seq("a=t,f=100,i=2,q=2,m=1", "AAAA"), // no more chunks
+		place(1, 5, 2, 3, ""))
+	if p := term.Placements(); len(p) != 1 || p[0].Image != 1 {
+		t.Fatalf("placements %+v, want image 1", p)
+	}
+	term.Feed([]byte(seq("a=d,d=i,i=1", "")))
+	if p := term.Placements(); len(p) != 0 {
+		t.Errorf("placements %+v after deleting", p)
+	}
+	feedAll(term, transmit(3, pngBytes(t, 8, 8), 16)...)
+	if term.Image(3) == nil {
+		t.Error("the next image was not loaded")
+	}
+}
