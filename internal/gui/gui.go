@@ -94,8 +94,8 @@ type App struct {
 
 	// Input (events.go, ime.go, mouse.go).
 	pointer      pointer
-	textInput    bool // SDL text input (and so the input method) is on
-	suppressText bool // drop the next text event: its key was already sent
+	textInput    bool   // SDL text input (and so the input method) is on
+	suppressText string // the text of a chord already sent: drop its text event, if one comes
 	preedit      paint.Preedit
 	imeArea      [5]int // last area sent to SDL_SetTextInputArea
 

@@ -136,11 +136,14 @@ func (a *App) editing(e event) {
 func (a *App) commit(e event) bool {
 	wasComposing := a.preedit.Text != ""
 	a.preedit = paint.Preedit{}
-	if a.suppressText && !wasComposing {
-		a.suppressText = false
+	// Only the chord's own text: an input method may take the key after a
+	// chord without a key event and commit text at once, without a
+	// preedit (the kana of SKK, a dead key).
+	suppressed := a.suppressText != "" && e.text == a.suppressText
+	a.suppressText = ""
+	if suppressed && !wasComposing {
 		return false
 	}
-	a.suppressText = false
 	if a.trace != nil {
 		now := time.Now()
 		a.latency.Key(now.Add(-e.age), now, fmt.Sprintf("%q", e.text))
@@ -212,12 +215,14 @@ func (a *App) keyDown(e event) {
 		// belong to it, not to Neovim.
 		return
 	}
-	a.suppressText = false
+	a.suppressText = ""
 	m := mods(e.mod)
 	if k := specialKey(e.key); k != input.KeyNone {
 		if s := input.SpecialKey(k, m); s != "" {
 			a.nv.Input(s)
-			a.suppressText = m&(input.ModCtrl|input.ModAlt|input.ModSuper) != 0
+			if m&(input.ModCtrl|input.ModAlt|input.ModSuper) != 0 {
+				a.suppressText = string(rune(e.typed))
+			}
 		} else if k == input.KeySpace && !a.textInput {
 			a.nv.Input(" ") // no text input events while it is off
 		}
@@ -232,22 +237,22 @@ func (a *App) keyDown(e event) {
 	// Ctrl+Shift+V pastes the clipboard, as in terminal emulators.
 	if e.key < C.SDLK_SCANCODE_MASK && input.IsPaste(rune(e.key), m) {
 		a.paste()
-		a.suppressText = true
+		a.suppressText = string(rune(e.typed))
 		return
 	}
 	// Ctrl+Shift+C copies, also as in terminal emulators; it must not reach
 	// Neovim as <C-c>, which would cancel the command line being copied.
 	if e.key < C.SDLK_SCANCODE_MASK && input.IsCopy(rune(e.key), m) {
 		a.nv.Copy()
-		a.suppressText = true
+		a.suppressText = string(rune(e.typed))
 		return
 	}
-	// Printable key with Ctrl/Alt/Super: SDL may or may not also send a
-	// text event for it, so the next text event is dropped.
+	// Printable key with Ctrl/Alt/Super: SDL may also send a text event
+	// for it (it does with Super), which commit drops.
 	if e.key < C.SDLK_SCANCODE_MASK {
 		if s := input.ChordKey(rune(e.key), m); s != "" {
 			a.nv.Input(s)
-			a.suppressText = true
+			a.suppressText = string(rune(e.typed))
 			return
 		}
 	}
