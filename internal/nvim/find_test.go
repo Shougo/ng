@@ -57,6 +57,18 @@ func TestFindServers(t *testing.T) {
 	if _, err := os.Stat(stale); err != nil {
 		t.Fatal("stale socket file missing:", err)
 	}
+	// Another user's, and a link to one of ours: anyone can make them in a
+	// shared /tmp. (Only root can make the first.)
+	if os.Getuid() == 0 {
+		foreign := filepath.Join(dir, "ng.4.dddd.sock")
+		fakeServer(t, foreign, []any{int64(0), "", int64(0)})
+		if err := os.Chown(foreign, 12345, 12345); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(shown, filepath.Join(dir, "ng.5.eeee.sock")); err != nil {
+		t.Fatal(err)
+	}
 	// Not ours.
 	fakeServer(t, filepath.Join(dir, "other.sock"), []any{int64(0), "", int64(0)})
 

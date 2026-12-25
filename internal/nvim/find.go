@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"syscall"
 	"time"
 
 	"github.com/Shougo/ng/internal/msgpack"
@@ -39,6 +40,9 @@ func FindServers() []Server {
 				continue
 			}
 			seen[addr] = true
+			if !ownSocket(addr) {
+				continue
+			}
 			if s, ok := probe(addr); ok {
 				out = append(out, s)
 			}
@@ -46,6 +50,18 @@ func FindServers() []Server {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Addr < out[j].Addr })
 	return out
+}
+
+// ownSocket reports whether path is a socket of this user. In a shared
+// temporary directory anyone can make an "ng.*.sock"; attaching to it
+// would send them what the user types.
+func ownSocket(path string) bool {
+	fi, err := os.Lstat(path)
+	if err != nil || fi.Mode().Type() != os.ModeSocket {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Getuid()
 }
 
 const probeLua = `
