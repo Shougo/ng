@@ -140,7 +140,7 @@ func decorate(p Painter, f *font.Set, a screen.Attr, x, y, w int, fg screen.Colo
 		}
 	case a.Underdotted:
 		for i := 0; i < w; i += 2 * t {
-			p.FillRect(x+i, y+uy, t, t, sp)
+			p.FillRect(x+i, y+uy, min(t, w-i), t, sp)
 		}
 	case a.Underdashed:
 		dash := max(2, f.CellW/2)

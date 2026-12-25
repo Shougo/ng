@@ -3,6 +3,7 @@ package paint
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -189,6 +190,31 @@ func TestDecorationsStayInRow(t *testing.T) {
 		if r[1] < f.CellH || r[1]+r[3] > 2*f.CellH {
 			t.Errorf("rect %v leaves row 1 (%d..%d)", r, f.CellH, 2*f.CellH)
 		}
+	}
+}
+
+// Decorations end with the grid: what is drawn right of it stays there,
+// as repainting a row does not clear the padding.
+func TestDecorationsStayInGrid(t *testing.T) {
+	for size := 8; size <= 40; size++ {
+		f, err := font.NewSet(fmt.Sprintf("DejaVu Sans Mono,monospace:h%d", size), "", 96, 0)
+		if err != nil {
+			t.Skip(err)
+		}
+		for _, name := range []string{"underline", "undercurl", "underdouble", "underdotted", "underdashed", "overline", "strikethrough"} {
+			s := screen.New(1, 1)
+			redraw(t, s,
+				[]any{"hl_attr_define", []any{int64(1), map[string]any{name: true}, map[string]any{}, []any{}}},
+				[]any{"grid_line", []any{int64(1), int64(0), int64(0), []any{[]any{"a", int64(1)}}, false}})
+			rec := &recorder{}
+			Row(rec, s, f, 0)
+			for _, r := range rec.rects {
+				if r[0]+r[2] > f.CellW {
+					t.Errorf("%s at %dpt: rect %v leaves the cell (%d wide)", name, size, r, f.CellW)
+				}
+			}
+		}
+		f.Close()
 	}
 }
 
