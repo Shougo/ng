@@ -47,6 +47,14 @@ func (a *App) cellAt(x, y float32) (row, col int) {
 
 func (a *App) mouse(e event) {
 	if !a.scr.MouseEnabled {
+		if e.typ == C.SDL_EVENT_MOUSE_BUTTON_UP {
+			// Neovim turned the mouse off while the button was down
+			// ('mouse' without the mode a click led to). Forget the
+			// button, or moving the pointer would drag once the mouse
+			// is on again.
+			a.pointer.button = ""
+			a.pointer.dragAt = time.Time{}
+		}
 		return
 	}
 	mod := input.MouseModifier(mods(uint16(C.SDL_GetModState())))

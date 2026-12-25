@@ -18,6 +18,8 @@ const (
 	kmodCtrl  = 0x0040 // SDL_KMOD_LCTRL
 	kmodSuper = 0x0400 // SDL_KMOD_LGUI
 
+	mouseButtonUp = 0x402 // SDL_EVENT_MOUSE_BUTTON_UP
+
 )
 
 // testApp returns an App whose keys arrive in the channel.
@@ -78,5 +80,16 @@ func TestTextAfterChord(t *testing.T) {
 				t.Errorf("sent %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// A button released while Neovim has the mouse off is not held any more.
+func TestReleaseWithMouseOff(t *testing.T) {
+	a, _ := testApp(t)
+	a.pointer.button, a.pointer.dragAt = "left", time.Now()
+	a.scr.MouseEnabled = false
+	a.mouse(event{typ: mouseButtonUp, button: 1})
+	if a.pointer.button != "" || !a.pointer.dragAt.IsZero() {
+		t.Errorf("button %q still held, drag at %v", a.pointer.button, a.pointer.dragAt)
 	}
 }
