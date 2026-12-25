@@ -289,12 +289,18 @@ const UIEnterNotification = "ng_ui_enter"
 // mode_info_set, which Neovim flushes after the notification. It changes
 // nothing on screen, unlike a redraw, which would clear a message at the
 // hit-enter prompt; noautocmd keeps OptionSet from firing.
+//
+// Neovim outlives ng, and what the bootstrap installed stays in it:
+// rpcnotify() to the channel of an ng that is gone is an error, shown to
+// the user of the next one. Hence the pcall here and in setSizeLua, and
+// the check in varsLua.
 const uiEnterLua = `
 vim.api.nvim_create_autocmd('UIEnter', {
   once = true,
   callback = function()
-    vim.rpcnotify(chan, '` + UIEnterNotification + `')
-    vim.cmd('noautocmd let &guicursor = &guicursor')
+    if pcall(vim.rpcnotify, chan, '` + UIEnterNotification + `') then
+      vim.cmd('noautocmd let &guicursor = &guicursor')
+    end
   end,
 })`
 
@@ -310,7 +316,8 @@ const setSizeLua = `
 vim.api.nvim_create_autocmd('OptionSet', {
   pattern = { 'lines', 'columns' },
   callback = function()
-    vim.rpcnotify(chan, '` + SetSizeNotification + `', vim.o.columns, vim.o.lines)
+    -- true deletes the autocommand: that ng is gone.
+    return not pcall(vim.rpcnotify, chan, '` + SetSizeNotification + `', vim.o.columns, vim.o.lines)
   end,
 })`
 
@@ -321,7 +328,7 @@ vim.api.nvim_create_autocmd('OptionSet', {
 const VarNotification = "ng_var"
 
 const varsLua = `
-vim.cmd(('call dictwatcheradd(g:, "ng_*", {d, k, z -> rpcnotify(%d, "` + VarNotification + `", k, get(z, "new", v:null))})'):format(chan))
+vim.cmd(('call dictwatcheradd(g:, "ng_*", {d, k, z -> empty(nvim_get_chan_info(%d)) ? 0 : rpcnotify(%d, "` + VarNotification + `", k, get(z, "new", v:null))})'):format(chan, chan))
 for k, v in pairs(vim.fn.eval([[filter(copy(g:), 'v:key =~# "^ng_"')]])) do
   vim.rpcnotify(chan, '` + VarNotification + `', k, v)
 end`

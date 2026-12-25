@@ -142,3 +142,55 @@ func TestSurvivesGUIKill(t *testing.T) {
 		t.Errorf("server still reported as orphan: %+v", o)
 	}
 }
+
+// Neovim outlives an ng that crashed, with what the bootstrap installed.
+// Notifying the channel of that ng failed, and ":set columns" and
+// ":let g:ng_..." showed the error after "ng --server".
+func TestNoErrorsFromPreviousGUI(t *testing.T) {
+	h := start(t, 60, 10, false)
+	gone, err := nvim.Connect(h.nv.Addr, func(string, []any) {}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go gone.Serve()
+	if err := gone.Prepare(nvim.Bootstrap, 60, 10, nil); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := gone.ChannelID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone.Close()
+	for i := 0; ; i++ {
+		v, err := h.nv.ExecLua("return vim.tbl_isempty(vim.api.nvim_get_chan_info(...))", ch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v == true {
+			break
+		}
+		if i == 100 {
+			t.Fatal("Neovim did not notice that the channel closed")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	for _, cmd := range []string{"let g:ng_test = 1", "set columns=58", "set lines=9"} {
+		if _, err := h.nv.Call("nvim_exec2", cmd, map[string]any{}); err != nil {
+			t.Errorf("%s: %v", cmd, err)
+		}
+	}
+	// The ng that is still there is told all the same.
+	select {
+	case v := <-h.vars:
+		if len(v) != 2 || v[0] != "ng_test" {
+			t.Errorf("variable %v, want ng_test", v)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("no variable notification")
+	}
+	select {
+	case <-h.setSize:
+	case <-time.After(5 * time.Second):
+		t.Error("no size notification")
+	}
+}
