@@ -376,6 +376,60 @@ func TestImages(t *testing.T) {
 	}
 }
 
+// With a source rectangle, that part of the image fills the cells, and its
+// aspect ratio gives the size that is left out.
+func TestImageSourceRect(t *testing.T) {
+	f := loadFont(t)
+	cw, ch := f.CellW, f.CellH
+	s := screen.New(10, 4)
+	redraw(t, s,
+		[]any{"default_colors_set", []any{int64(0xffffff), int64(0x000000), int64(0xff0000), int64(0), int64(0)}})
+	// Three bands of 2 cells x 1 cell: red, green, blue.
+	bands := []color.NRGBA{{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}}
+	img := image.NewNRGBA(image.Rect(0, 0, 2*cw, 3*ch))
+	for y := range 3 * ch {
+		for x := range 2 * cw {
+			img.Set(x, y, bands[y/ch])
+		}
+	}
+	var b bytes.Buffer
+	png.Encode(&b, img)
+	enc := base64.StdEncoding.EncodeToString(b.Bytes())
+	s.Graphics.Feed([]byte("\x1b_Gf=100,a=t,t=d,i=1,q=2,m=0;" + enc + "\x1b\\"))
+	put := func(col int, keys string) {
+		s.Graphics.Feed([]byte(fmt.Sprintf("\x1b[1;%dH\x1b_Ga=p,i=1,p=%d,C=1,q=2,%s\x1b\\", col+1, col+1, keys)))
+	}
+	put(0, fmt.Sprintf("c=2,r=2,y=%d", ch))           // the lower two bands
+	put(3, fmt.Sprintf("c=2,y=%d,h=%d", ch, ch))      // the middle one: 1 row high
+	put(6, fmt.Sprintf("y=%d,w=%d,h=%d", ch, cw, ch)) // at its own size: 1 cell
+	put(8, fmt.Sprintf("c=2,r=2,y=%d", 3*ch))         // outside the image: nothing
+
+	p := paintAll(s, f)
+	Images(p, s, f)
+	dump(t, "image-source-rect", p)
+	green, blue, bg := color.RGBA{0, 255, 0, 255}, color.RGBA{0, 0, 255, 255}, color.RGBA{0, 0, 0, 255}
+	for _, c := range []struct {
+		name string
+		x, y int
+		want color.RGBA
+	}{
+		{"cropped: first row", 1, 1, green},
+		{"cropped: end of the first row", 1, ch - 1, green},
+		{"cropped: second row", 1, ch, blue},
+		{"cropped: below", 1, 2*ch + 1, bg},
+		{"columns only", 5*cw - 1, ch - 1, green},
+		{"columns only: below", 3*cw + 1, ch, bg},
+		{"own size", 7*cw - 1, ch - 1, green},
+		{"own size: right", 7 * cw, 1, bg},
+		{"own size: below", 6*cw + 1, ch, bg},
+		{"outside the image", 8*cw + 1, 1, bg},
+	} {
+		if got := p.Img.RGBAAt(c.x, c.y); got != c.want {
+			t.Errorf("%s (%d, %d) = %v, want %v", c.name, c.x, c.y, got, c.want)
+		}
+	}
+}
+
 // ph is a placeholder cell: U+10EEEE and the diacritics for marks.
 func ph(marks ...int) string {
 	d := []rune{0x0305, 0x030D, 0x030E, 0x0310}

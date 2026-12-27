@@ -64,6 +64,12 @@ the screen texture and before the cursor. Size: `c` and `r` fill those
 cells; one of them keeps the aspect ratio; neither gives the image's own
 pixel size.
 
+A source rectangle (`x`, `y`, `w`, `h`, in the image's pixels) shows only
+that part of the image, and the size above is then the part's. Neovim
+does not send it, but plugins do, to crop an image that is partly
+scrolled out of its window. Virtual placements always show the whole
+image, as in kitty.
+
 `grid_clear` does not delete placements: Neovim clears the grid for
 `:redraw!` and resizes, and plugins do not place their images again
 after those.

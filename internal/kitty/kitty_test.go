@@ -116,6 +116,42 @@ func TestSetUpdateDelete(t *testing.T) {
 	}
 }
 
+// The source rectangle is cut to the image, whatever the client sends.
+func TestSourceRect(t *testing.T) {
+	const huge = "9223372036854775807"
+	b := image.Rect(10, 20, 50, 50) // 40x30, not at the origin
+	for _, c := range []struct {
+		keys string
+		want image.Rectangle
+	}{
+		{"", b},
+		{"x=0,y=0,w=0,h=0", b},
+		{"x=8,y=6,w=4,h=3", image.Rect(18, 26, 22, 29)},
+		{"y=6", image.Rect(10, 26, 50, 50)},
+		{"w=4", image.Rect(10, 20, 14, 50)},
+		{"x=30,w=20", image.Rect(40, 20, 50, 50)},
+		{"x=1,y=1,w=" + huge + ",h=" + huge, image.Rect(11, 21, 50, 50)},
+		{"x=40", image.Rectangle{}},
+		{"y=" + huge, image.Rectangle{}},
+	} {
+		term := New()
+		feedAll(term, transmit(1, pngBytes(t, 40, 30), 4096)...)
+		term.Feed([]byte(place(1, 2, 1, 1, c.keys)))
+		got := term.Placements()[0].Source(b)
+		if got != c.want && !(got.Empty() && c.want.Empty()) {
+			t.Errorf("%q: %v, want %v", c.keys, got, c.want)
+		}
+	}
+
+	// An update without the keys shows the whole image again.
+	term := New()
+	feedAll(term, transmit(1, pngBytes(t, 40, 30), 4096)...)
+	feedAll(term, place(1, 2, 1, 1, "y=6"), place(1, 2, 1, 1, ""))
+	if got := term.Placements()[0].Source(b); got != b {
+		t.Errorf("after an update: %v, want %v", got, b)
+	}
+}
+
 func TestDeleteAll(t *testing.T) {
 	term := New()
 	data := pngBytes(t, 4, 4)
