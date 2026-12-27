@@ -17,6 +17,7 @@ const (
 	kmodShift = 0x0001 // SDL_KMOD_LSHIFT
 	kmodCtrl  = 0x0040 // SDL_KMOD_LCTRL
 	kmodSuper = 0x0400 // SDL_KMOD_LGUI
+	kmodAlt   = 0x0100 // SDL_KMOD_LALT
 
 	mouseButtonUp = 0x402 // SDL_EVENT_MOUSE_BUTTON_UP
 
@@ -55,6 +56,7 @@ func TestTextAfterChord(t *testing.T) {
 		want  []string
 	}{
 		{"its own text", press('a', kmodSuper), "a", []string{"<D-a>"}},
+		{"Shift changes the character", event{key: '1', typed: '!', mod: kmodAlt | kmodShift}, "end", []string{"<M-!>"}},
 		{"Shift+Space", press(' ', kmodShift), " ", []string{"<S-Space>"}},
 		{"text committed without a key event", press('f', kmodCtrl), "あ", []string{"<C-f>", "あ"}},
 	} {

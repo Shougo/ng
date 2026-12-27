@@ -28,28 +28,40 @@ func TestSpecialKey(t *testing.T) {
 
 func TestChordKey(t *testing.T) {
 	cases := []struct {
-		ch   rune
-		m    Mod
-		want string
+		ch    rune
+		typed rune
+		m     Mod
+		want  string
 	}{
-		{'a', 0, ""},
-		{'a', ModShift, ""},
-		{'a', ModCtrl, "<C-a>"},
-		{'a', ModCtrl | ModShift, "<C-a>"},
-		{'x', ModAlt, "<M-x>"},
-		{'x', ModAlt | ModShift, "<M-X>"},
-		{'x', ModSuper | ModShift, "<D-X>"},
-		{'x', ModCtrl | ModAlt | ModShift, "<C-M-x>"},
-		{'<', ModCtrl, "<C-lt>"},
-		{'\\', ModCtrl, "<C-Bslash>"},
-		{'|', ModAlt, "<M-Bar>"},
-		{'1', ModCtrl | ModShift, "<C-S-1>"},
-		{'^', ModCtrl, "<C-^>"},
-		{']', ModCtrl, "<C-]>"},
+		{'a', 'a', 0, ""},
+		{'a', 'A', ModShift, ""},
+		{'a', 'a', ModCtrl, "<C-a>"},
+		{'a', 'A', ModCtrl | ModShift, "<C-a>"},
+		{'x', 'x', ModAlt, "<M-x>"},
+		{'x', 'X', ModAlt | ModShift, "<M-X>"},
+		{'x', 'X', ModSuper | ModShift, "<D-X>"},
+		{'x', 'X', ModCtrl | ModAlt | ModShift, "<C-M-x>"},
+		{'<', '<', ModCtrl, "<C-lt>"},
+		{'\\', '\\', ModCtrl, "<C-Bslash>"},
+		{'|', '|', ModAlt, "<M-Bar>"},
+		{'1', '!', ModCtrl | ModShift, "<C-S-1>"},
+		{'1', '!', ModAlt | ModShift, "<M-!>"},
+		{',', '<', ModAlt | ModShift, "<M-lt>"},
+		{'<', '>', ModAlt | ModShift, "<M->>"},
+		{'\\', '|', ModAlt | ModShift, "<M-Bar>"},
+		{'é', 'É', ModAlt | ModShift, "<M-É>"},
+		{'/', '/', ModAlt | ModShift, "<S-M-/>"},   // Shift types nothing else
+		{'x', 'x', ModAlt | ModShift, "<M-X>"},     // with CapsLock
+		{'1', 0, ModAlt | ModShift, "<S-M-1>"},     // no character
+		{'1', '!', ModAlt, "<M-1>"},                // not from Shift
+		{'1', '!', ModSuper | ModShift, "<S-D-1>"}, // as terminals send it
+		{'1', '!', ModCtrl | ModAlt | ModShift, "<C-S-M-1>"},
+		{'^', '^', ModCtrl, "<C-^>"},
+		{']', ']', ModCtrl, "<C-]>"},
 	}
 	for _, c := range cases {
-		if got := ChordKey(c.ch, c.m); got != c.want {
-			t.Errorf("ChordKey(%q,%d)=%q want %q", c.ch, c.m, got, c.want)
+		if got := ChordKey(c.ch, c.typed, c.m); got != c.want {
+			t.Errorf("ChordKey(%q,%q,%d)=%q want %q", c.ch, c.typed, c.m, got, c.want)
 		}
 	}
 }

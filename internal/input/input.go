@@ -3,7 +3,10 @@
 // first, which keeps this logic testable.
 package input
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // Key identifies a non-text key.
 type Key int
@@ -105,10 +108,11 @@ func SpecialKey(k Key, m Mod) string {
 
 // ChordKey returns the notation for a printable key pressed together with
 // Ctrl, Alt or Super, e.g. "<C-a>" or "<M-x>". ch is the character the key
-// produces without modifiers (the SDL keycode for printable keys). It
-// returns "" when no such modifier is held, in which case the text input
-// event carries the character.
-func ChordKey(ch rune, m Mod) string {
+// produces without modifiers (the SDL keycode for printable keys), typed the
+// one it types with Shift, CapsLock and AltGr applied. It returns "" when no
+// such modifier is held, in which case the text input event carries the
+// character.
+func ChordKey(ch, typed rune, m Mod) string {
 	if m&(ModCtrl|ModAlt|ModSuper) == 0 || ch < 0x20 || ch == 0x7f {
 		return ""
 	}
@@ -118,6 +122,14 @@ func ChordKey(ch rune, m Mod) string {
 	// Ctrl it does not: <M-A> and <M-a> are different keys.
 	if m&(ModCtrl|ModShift) == ModShift && ch >= 'a' && ch <= 'z' {
 		ch += 'A' - 'a'
+	}
+	// With Alt, Shift is folded into other characters too: Alt+Shift+1 is
+	// "<M-!>". Neovim takes "<M-S-1>" for another key, and passes it to a
+	// program in :terminal as Alt+1.
+	if m == ModAlt|ModShift && !isLetter(ch) && typed != ch &&
+		typed > 0x20 && typed != 0x7f && typed <= unicode.MaxRune {
+		ch = typed
+		m &^= ModShift
 	}
 	name := string(ch)
 	switch ch {

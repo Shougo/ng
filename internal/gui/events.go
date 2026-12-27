@@ -249,7 +249,7 @@ func (a *App) keyDown(e event) {
 	// Printable key with Ctrl/Alt/Super: SDL may also send a text event
 	// for it (it does with Super), which commit drops.
 	if e.key < C.SDLK_SCANCODE_MASK {
-		if s := input.ChordKey(rune(e.key), m); s != "" {
+		if s := input.ChordKey(rune(e.key), rune(e.typed), m); s != "" {
 			a.nv.Input(s)
 			a.suppressText = string(rune(e.typed))
 			return
