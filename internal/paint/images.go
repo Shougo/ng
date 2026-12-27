@@ -25,7 +25,8 @@ type ImageDrawer interface {
 // A placement's size follows the kitty graphics protocol: with both
 // columns and rows it fills those cells; with one of them the other
 // follows the image's aspect ratio; with neither it is drawn at its own
-// size in pixels.
+// size in pixels. With a source rectangle, that part of the image takes the
+// place of the whole.
 func Images(d ImageDrawer, s *screen.Screen, f *font.Set) {
 	Placeholders(d, s, f)
 	grid := image.Rect(0, 0, s.Width*f.CellW, s.Height*f.CellH)
@@ -34,7 +35,7 @@ func Images(d ImageDrawer, s *screen.Screen, f *font.Set) {
 		if img == nil {
 			continue
 		}
-		b := img.Bounds()
+		b := p.Source(img.Bounds())
 		if b.Empty() {
 			continue
 		}

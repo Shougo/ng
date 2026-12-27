@@ -40,11 +40,30 @@ type Placement struct {
 	Row, Col   int    // top-left cell, 0-based
 	Cols, Rows int    // size in cells, 0 = from the image size
 	Z          int    // stacking order; negative is meant to be below text
+	// The part of the image to show, in its pixels: the top-left corner
+	// and the size, 0 = to the edge of the image (see Source).
+	X, Y, W, H int
 	// Virtual is a placement made with U=1: it has no position (Row and
 	// Col are unused) and is shown at the Unicode placeholder cells that
 	// name its image.
 	Virtual bool
 	order   uint64 // creation order, to break ties in Z
+}
+
+// Source returns the part of an image with bounds b that the placement
+// shows: its source rectangle (the x, y, w and h keys), cut to the image.
+// It is empty if the rectangle lies outside the image.
+func (p Placement) Source(b image.Rectangle) image.Rectangle {
+	// Cut before adding, as the client may send any number.
+	x, y := min(max(p.X, 0), b.Dx()), min(max(p.Y, 0), b.Dy())
+	w, h := b.Dx()-x, b.Dy()-y
+	if p.W > 0 {
+		w = min(w, p.W)
+	}
+	if p.H > 0 {
+		h = min(h, p.H)
+	}
+	return image.Rect(0, 0, w, h).Add(b.Min).Add(image.Pt(x, y))
 }
 
 type key struct{ image, placement uint32 }
@@ -416,6 +435,7 @@ func (t *Terminal) place(c map[string]string) {
 	}
 	p.Row, p.Col = t.row, t.col
 	p.Cols, p.Rows, p.Z = num(c, "c"), num(c, "r"), num(c, "z")
+	p.X, p.Y, p.W, p.H = num(c, "x"), num(c, "y"), num(c, "w"), num(c, "h")
 	p.Virtual = c["U"] == "1"
 	t.changed = true
 }

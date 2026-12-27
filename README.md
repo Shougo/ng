@@ -119,8 +119,9 @@ of the protocol Neovim uses: PNG and raw RGB(A) images sent directly,
 placing, moving and deleting them, the query that
 `vim.ui.img._supported()` makes, and the cell size query (CSI 16t).
 Plugins that write kitty graphics sequences with `nvim_ui_send()`
-themselves work too, within that part, and can also send images through
-POSIX shared memory (`t=s`) when ng runs on the same machine.
+themselves work too, within that part, and can also show a part of an
+image (`x`, `y`, `w`, `h`) and send images through POSIX shared memory
+(`t=s`) when ng runs on the same machine.
 
 Images behave like text: they are placed on cells, sized in cells
 (`width`, `height`), and move with the text when a window scrolls; an
