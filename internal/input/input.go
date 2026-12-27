@@ -114,7 +114,11 @@ func ChordKey(ch rune, m Mod) string {
 	}
 	// Shift is folded into the character for letters: Ctrl-Shift-a is
 	// "<C-S-a>" only when the user really wants the distinction; Vim
-	// treats <C-A> and <C-a> the same, so keep the base letter.
+	// treats <C-A> and <C-a> the same, so keep the base letter. Without
+	// Ctrl it does not: <M-A> and <M-a> are different keys.
+	if m&(ModCtrl|ModShift) == ModShift && ch >= 'a' && ch <= 'z' {
+		ch += 'A' - 'a'
+	}
 	name := string(ch)
 	switch ch {
 	case '<':
